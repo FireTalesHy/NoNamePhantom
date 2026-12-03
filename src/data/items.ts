@@ -51,7 +51,7 @@ export const UPGRADES: Item[] = [
   { id: 'vest', name: 'Gilet pare-balles', slot: 'gear', price: 500,
     delta: { firepower: 10, stealth: -10, speed: -12 }, pros: ['Encaisse plus de balles'], cons: ['Bruyant et lourd'] },
   { id: 'hack', name: 'Kit de piratage', slot: 'gear', price: 650,
-    delta: { stealth: 12, firepower: -5 }, pros: ['Pirate caméras et radios pour distraire'], cons: ['Prend la place d’une arme de poing'] },
+    delta: { stealth: 12, firepower: -5, speed: -3 }, pros: ['Pirate caméras et radios pour distraire'], cons: ['Sac plus lourd', 'Moins de munitions emportées'] },
   { id: 'camo', name: 'Tenue de camouflage', slot: 'gear', price: 400,
     delta: { stealth: 10, speed: -4 }, pros: ['Plus difficile à repérer à distance'], cons: ['Ralentit légèrement'] },
   { id: 'stims', name: 'Stimulants', slot: 'gear', price: 350,
