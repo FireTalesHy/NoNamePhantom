@@ -19,6 +19,8 @@ var arrows: Control
 var bars: Control
 var shake_amt := 0.0
 var intel_panel: Control
+var alarm_vig: TextureRect
+var hud_t := 0.0
 
 func _ready() -> void:
 	layer = 10
@@ -34,16 +36,34 @@ func _ready() -> void:
 	gt.fill = GradientTexture2D.FILL_RADIAL
 	gt.fill_from = Vector2(0.5, 0.5)
 	gt.fill_to = Vector2(1.05, 0.5)
-	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 0))
-	g.set_color(1, Color(0, 0, 0, 0.62))
-	g.add_point(0.55, Color(0, 0, 0, 0.0))
-	gt.gradient = g
+	gt.gradient = Vfx.grad([0.0, 0.55, 1.0], [Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.62)])
 	vig.texture = gt
 	vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vig.stretch_mode = TextureRect.STRETCH_SCALE
 	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(vig)
+
+	alarm_vig = TextureRect.new()
+	var at := GradientTexture2D.new()
+	at.fill = GradientTexture2D.FILL_RADIAL
+	at.fill_from = Vector2(0.5, 0.5)
+	at.fill_to = Vector2(1.0, 0.5)
+	at.gradient = Vfx.grad([0.0, 0.6, 1.0], [Color(0.9, 0, 0, 0), Color(0.9, 0, 0, 0), Color(1, 0.05, 0.05, 0.55)])
+	alarm_vig.texture = at
+	alarm_vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	alarm_vig.stretch_mode = TextureRect.STRETCH_SCALE
+	alarm_vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	alarm_vig.modulate.a = 0.0
+	root.add_child(alarm_vig)
+	var grain := ColorRect.new()
+	grain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gm := ShaderMaterial.new()
+	gm.shader = Vfx.shader("vignette")
+	gm.set_shader_parameter("strength", 0.0)
+	gm.set_shader_parameter("grain", 0.03)
+	grain.material = gm
+	root.add_child(grain)
 
 	hurt_rect = ColorRect.new()
 	hurt_rect.color = Color(0.8, 0.05, 0.05, 0)
@@ -164,6 +184,9 @@ func _refresh_weapon() -> void:
 func _process(dt: float) -> void:
 	var m = mission
 	var pl: Player = m.player
+	hud_t += dt
+	var target_a := (0.55 + 0.45 * sin(hud_t * 6.0)) if m.alarm else 0.0
+	alarm_vig.modulate.a = move_toward(alarm_vig.modulate.a, target_a, dt * 3.0)
 	# Statut de détection.
 	var st := "INVISIBLE"
 	var col := UIKit.BLUE

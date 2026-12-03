@@ -30,6 +30,8 @@ func build() -> void:
 			list.add_child(UIKit.spacer(4))
 			list.add_child(UIKit.caps(names[it.slot]))
 		var b := Button.new()
+		UIKit.animate_button(b)
+		b.pressed.connect(func(): Sfx.ui("tap", -8.0))
 		b.custom_minimum_size = Vector2(0, 50)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var status := ""
@@ -121,6 +123,9 @@ func _detail() -> Control:
 
 func _act(err: String, ok: String) -> void:
 	message = err if err != "" else ok
+	if err != "": Sfx.ui("error", -6.0)
+	elif "acheté" in ok: Sfx.ui("buy", -4.0)
+	else: Sfx.ui("equip", -6.0)
 	rebuild()
 
 func _loadout() -> Control:

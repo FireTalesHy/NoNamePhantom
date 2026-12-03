@@ -52,6 +52,8 @@ func _contracts() -> Control:
 			if c.gang != gid: continue
 			var unlocked := Game.story_done >= int(c.requires)
 			var b := Button.new()
+			UIKit.animate_button(b)
+			b.pressed.connect(func(): Sfx.ui("tap", -8.0))
 			b.custom_minimum_size = Vector2(0, 46)
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			var tag := "★ HISTOIRE" if int(c.story) >= 0 else "contrat"
@@ -138,6 +140,8 @@ func _messages() -> Control:
 	for i in avail:
 		var m: Dictionary = DB.MESSAGES[i]
 		var b := Button.new()
+		UIKit.animate_button(b)
+		b.pressed.connect(func(): Sfx.ui("tap", -8.0))
 		b.custom_minimum_size = Vector2(0, 54)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.text = ("●  " if not i in Game.read_messages else "    ") + m.title + "\n      " + m.from

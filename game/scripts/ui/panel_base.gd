@@ -17,6 +17,12 @@ func _ready() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 46)
 	add_child(margin)
+	margin.modulate.a = 0.0
+	margin.scale = Vector2(0.97, 0.97)
+	margin.pivot_offset = get_viewport_rect().size / 2
+	var tw := create_tween().set_parallel()
+	tw.tween_property(margin, "modulate:a", 1.0, 0.18)
+	tw.tween_property(margin, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	frame = PanelContainer.new()
 	frame.add_theme_stylebox_override("panel", UIKit.panel_box(accent()))
 	margin.add_child(frame)
@@ -30,6 +36,8 @@ func _ready() -> void:
 	money_lbl = UIKit.title(UIKit.money(Game.money), 28, UIKit.GOLD)
 	head.add_child(money_lbl)
 	var close := Button.new()
+	UIKit.animate_button(close)
+	close.pressed.connect(func(): Sfx.ui("tap", -8.0))
 	close.text = "✕  Échap"
 	close.pressed.connect(func(): hub.close_panel())
 	head.add_child(close)

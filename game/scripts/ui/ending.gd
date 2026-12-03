@@ -10,6 +10,8 @@ const OATH := "Vous livrez les échantillons.\n\nLa Fondation tient parole : vot
 const BETRAY := "Vous détruisez les échantillons et transmettez les registres, la note du laboratoire et le bordereau de San Isidro à toutes les radios libres.\n\nLa Fondation Lumen s'effondre en une nuit. Ses hommes, eux, vous retrouvent avant l'aube. Le hangar brûle.\n\nLe monde est sauvé. Il se souviendra de Black Phantom comme du mercenaire qui a trahi la Fondation la plus généreuse de son temps.\n\nPersonne ne saura jamais pourquoi."
 
 func _ready() -> void:
+	Sfx.play_ambience("")
+	Sfx.play_music("music_tension")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UIKit.theme()
 	var bg := ColorRect.new()

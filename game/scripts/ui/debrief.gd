@@ -6,6 +6,8 @@ var map_view: Control
 var reveal := 0.0
 
 func _ready() -> void:
+	Sfx.play_ambience("")
+	Sfx.play_music("music_menu")
 	r = Game.last_result
 	if r.is_empty():
 		Game.goto.call_deferred("res://scenes/hub.tscn")
@@ -30,7 +32,17 @@ func _ready() -> void:
 	left.custom_minimum_size.x = 560
 	left.add_child(UIKit.caps("Débriefing — %s · %s" % [DB.GANGS[c.gang].name, c.name], DB.GANGS[c.gang].color))
 	var col := {"FANTÔME": UIKit.BLUE, "OMBRE": UIKit.BLUE, "PROFESSIONNEL": UIKit.GOLD, "MERCENAIRE": UIKit.GOLD, "BOUCHER": UIKit.RED, "ÉCHEC": UIKit.RED}
-	left.add_child(UIKit.title(r.rating, 72, col.get(r.rating, UIKit.INK)))
+	var stamp := UIKit.title(r.rating, 72, col.get(r.rating, UIKit.INK))
+	left.add_child(stamp)
+	stamp.modulate.a = 0.0
+	var tw := create_tween()
+	tw.tween_interval(0.5)
+	tw.tween_callback(func():
+		stamp.pivot_offset = Vector2(0, stamp.size.y / 2)
+		stamp.scale = Vector2(1.8, 1.8)
+		Sfx.ui("achievement" if success and r.rating in ["FANTÔME", "OMBRE"] else ("success" if success else "error"), -4.0))
+	tw.tween_property(stamp, "modulate:a", 1.0, 0.12)
+	tw.parallel().tween_property(stamp, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	left.add_child(UIKit.label(r.reason + ("" if success else " — aucune récompense"), 19, UIKit.INK, true))
 	left.add_child(UIKit.spacer(8))
 	var grid := GridContainer.new()

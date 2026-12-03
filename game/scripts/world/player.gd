@@ -33,6 +33,7 @@ var aim := Vector2.RIGHT
 var path_t := 0.0
 
 var sprite: Sprite2D
+var rig: CharRig
 var textures := {}
 
 func _ready() -> void:
@@ -45,8 +46,10 @@ func _ready() -> void:
 	add_child(shape)
 	for k in ["rifle", "sniper", "pistol", "knife", "grenade"]:
 		textures[k] = load("res://assets/sprites/player_%s.png" % k)
-	sprite = Sprite2D.new()
-	add_child(sprite)
+	rig = CharRig.new(Color(0.75, 0.9, 1.0, 0.5) if combat else Color(0, 0, 0, 0))
+	sprite = rig.sprite
+	add_child(rig)
+	if level and "fx" in level: rig.fx_parent = level.fx
 	_setup_from_loadout()
 	_update_pose()
 
@@ -100,7 +103,6 @@ func _physics_process(dt: float) -> void:
 	if pose_override_t > 0:
 		pose_override_t -= dt
 		if pose_override_t <= 0: _update_pose()
-	sprite.modulate = Color(1, 0.5, 0.5) if flash_t > 0 else Color.WHITE
 	if reload_t > 0:
 		reload_t -= dt
 		if reload_t <= 0: _finish_reload()
@@ -115,6 +117,7 @@ func _physics_process(dt: float) -> void:
 	aim = (get_global_mouse_position() - global_position)
 	if aim.length() > 4:
 		sprite.rotation = aim.angle() - PI / 2
+	rig.animate(dt, velocity, base_speed, aim.angle())
 	if level:
 		in_bush = level.in_bush(global_position)
 	# Bruit de pas.
@@ -122,6 +125,7 @@ func _physics_process(dt: float) -> void:
 		step_t -= dt
 		if step_t <= 0:
 			step_t = 0.35
+			Sfx.at("step%d" % (randi() % 3), global_position, -8.0 if Game.has_gear("boots") else -3.0, 0.15)
 			var r := 110.0 * (0.4 if Game.has_gear("boots") else 1.0) * (1.4 if Game.has_gear("stims") else 1.0)
 			level.emit_noise(global_position, r, "step")
 	path_t -= dt
@@ -162,6 +166,7 @@ func start_reload() -> void:
 	var w := weapon()
 	if int(w.get("mag", 0)) == 0 or a.mag >= int(w.mag) or a.reserve <= 0 or reload_t > 0: return
 	reload_t = 2.2 if weapon_id() == "sniper" else (1.2 if slot == 1 else 1.6)
+	Sfx.at("reload", global_position, -4.0, 0.05)
 	weapon_changed.emit()
 
 func _finish_reload() -> void:
@@ -175,6 +180,7 @@ func _finish_reload() -> void:
 func shoot() -> void:
 	var a: Dictionary = ammo[weapon_id()]
 	if a.mag <= 0:
+		Sfx.at("dry", global_position, -4.0)
 		start_reload()
 		return
 	var w := weapon()
@@ -184,6 +190,7 @@ func shoot() -> void:
 	var dir := aim.normalized().rotated(randf_range(-spread, spread))
 	var dmg := float(w.damage)
 	if silenced() and slot < 2: dmg *= 0.9
+	rig.kick(7.0 if weapon_id() == "sniper" else 4.0)
 	level.player_shot(global_position + dir * 28, dir, float(w.range), dmg, silenced())
 	level.emit_noise(global_position, float(w.noise_sil) if silenced() else float(w.noise), "gunshot")
 	if a.mag == 0: start_reload()
@@ -191,6 +198,8 @@ func shoot() -> void:
 
 func melee() -> void:
 	fire_cd = 0.45
+	Sfx.at("swish", global_position, -2.0)
+	rig.kick(-6.0)
 	level.player_melee(global_position, aim.normalized())
 
 func throw_grenade() -> void:
@@ -210,12 +219,12 @@ func hurt(dmg: float) -> void:
 		dmg -= absorbed
 	hp -= dmg
 	flash_t = 0.12
+	rig.hit()
 	if level: level.on_player_hurt()
 	if hp <= 0:
 		hp = 0
 		dead = true
-		sprite.modulate = Color(0.5, 0.3, 0.3)
-		sprite.rotation += PI / 2
+		rig.fall(-aim, false)
 		died.emit()
 
 func add_ammo() -> void:

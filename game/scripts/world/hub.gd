@@ -19,10 +19,17 @@ var money_lbl: Label
 var info_lbl: Label
 var notif_lbl: Label
 var t := 0.0
+var ring_fx: Node2D
+var van: Sprite2D
+var departing := false
+var flicker: Array = []
 
 func _ready() -> void:
 	_build()
 	_build_hud()
+	_build_mood()
+	Sfx.play_ambience("amb_hangar")
+	Sfx.play_music("music_menu")
 	if Game.final_choice_ready():
 		_toast_later("Message prioritaire de la Fondation : rendez-vous au terminal.")
 
@@ -85,8 +92,48 @@ func _build() -> void:
 
 func _tint() -> CanvasModulate:
 	var c := CanvasModulate.new()
-	c.color = Color(0.92, 0.94, 1.0)
+	c.color = Color(0.5, 0.54, 0.64)
 	return c
+
+## Lumières du hangar, anneaux des postes, poussière, phares du van.
+func _build_mood() -> void:
+	var lamps := [Vector2(330, 360), Vector2(760, 360), Vector2(1300, 350), Vector2(880, 820), Vector2(240, 720), Vector2(1560, 560), Vector2(1400, 940)]
+	for i in lamps.size():
+		var l := Vfx.point_light(Color(1, 0.9, 0.75), 0.8, 620 if i < 4 else 480)
+		l.position = lamps[i]
+		add_child(l)
+		flicker.append({"light": l, "base": l.energy, "bad": i == 5})
+	# Écran du terminal : lueur bleue.
+	var scr := Vfx.point_light(Color(0.4, 0.7, 1.0), 0.9, 300)
+	scr.position = Vector2(1300, 230)
+	add_child(scr)
+	flicker.append({"light": scr, "base": 0.9, "bad": false, "screen": true})
+	# Phares du van vers le portail.
+	for dx in [-38, 38]:
+		var hl := Vfx.point_light(Color(1, 0.95, 0.8), 0.9, 260)
+		hl.position = Vector2(880 + dx, 990)
+		hl.scale = Vector2(1, 1.8)
+		van.add_child(hl)
+		hl.global_position = Vector2(880 + dx - 60, 1000)
+	ring_fx = Node2D.new()
+	ring_fx.z_index = -10
+	ring_fx.draw.connect(_draw_rings)
+	add_child(ring_fx)
+	var motes := Vfx.ambient("motes")
+	cam.add_child(motes)
+
+func _draw_rings() -> void:
+	for s in stations:
+		var p: Vector2 = s.spot
+		var on: bool = active == s
+		var pulse := 0.5 + 0.5 * sin(t * 2.4 + p.x * 0.01)
+		var col := UIKit.BLUE if not on else UIKit.GOLD
+		ring_fx.draw_circle(p, 58, Color(col, 0.06 + (0.1 if on else 0.0)))
+		ring_fx.draw_arc(p, 46 + pulse * 10, 0, TAU, 48, Color(col, 0.35 + 0.25 * (1.0 - pulse)), 2.5)
+		ring_fx.draw_arc(p, 30, t * 1.5, t * 1.5 + PI * 1.2, 24, Color(col, 0.7), 3)
+		ring_fx.draw_arc(p, 30, t * 1.5 + PI, t * 1.5 + PI * 1.9, 24, Color(col, 0.5), 3)
+		var a := 0.55 if not on else 1.0
+		ring_fx.draw_string(UIKit.title_font, p + Vector2(-100, 84), s.label.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 200, 20, Color(col, a))
 
 func _draw_hangar(n: Node2D) -> void:
 	# Mur du fond en tôle ondulée, vu de face.
@@ -117,10 +164,21 @@ func _draw_hangar(n: Node2D) -> void:
 	var y := Color(UIKit.GOLD, 0.55)
 	n.draw_rect(Rect2(W / 2 - 200, 760, 400, 300), y, false, 5)
 	n.draw_line(Vector2(60, 560), Vector2(W - 60, 560), Color(y, 0.35), 4)
-	for s in stations:
-		var p: Vector2 = s.spot
-		n.draw_rect(Rect2(p.x - 80, p.y - 30, 160, 60), Color(y, 0.6), false, 3)
-		n.draw_string(UIKit.bold_font, Vector2(p.x - 80, p.y + 52), s.label.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 160, 17, Color(UIKit.GOLD, 0.85))
+	# Taches d'huile et traces de pneus.
+	var rs := RandomNumberGenerator.new()
+	rs.seed = 42
+	for i in 7:
+		var c := Vector2(rs.randf_range(80, W - 80), rs.randf_range(WALL + 120, H - 80))
+		for j in 5:
+			n.draw_set_transform(c + Vector2(rs.randf_range(-20, 20), rs.randf_range(-8, 8)), 0, Vector2(1.0, 0.55))
+			n.draw_circle(Vector2.ZERO, rs.randf_range(10, 26), Color(0.06, 0.06, 0.08, 0.07))
+	n.draw_set_transform(Vector2.ZERO)
+	for k in 2:
+		var x0 := W / 2 - 60 + k * 120
+		n.draw_line(Vector2(x0, H - 40), Vector2(x0 + 10, 640), Color(0.05, 0.05, 0.06, 0.18), 22)
+	# Bandes de danger le long du mur du fond.
+	for i in range(0, int(W), 60):
+		n.draw_colored_polygon(PackedVector2Array([Vector2(i, WALL), Vector2(i + 30, WALL), Vector2(i + 18, WALL + 16), Vector2(i - 12, WALL + 16)]), Color(UIKit.GOLD, 0.35))
 
 func _wall(r: Rect2) -> void:
 	var b := StaticBody2D.new()
@@ -140,13 +198,17 @@ func _prop(key: String, foot: Vector2, sc: float, solid := 0.6) -> Sprite2D:
 	s.offset = Vector2(0, -s.texture.get_height() / 2.0)
 	s.position = foot
 	world.add_child(s)
+	var shd := Vfx.drop_shadow(s, 0.45)
+	add_child(shd)
+	s.set_meta("shadow", shd)
 	var sz := s.texture.get_size() * sc
 	_wall(Rect2(foot.x - sz.x * 0.45, foot.y - sz.y * solid, sz.x * 0.9, sz.y * solid - 6))
 	return s
 
 func _station(kind: String, label: String, foot: Vector2, sc: float, sub: String, key := "") -> void:
 	var k: String = key if key != "" else {"armory": "armory", "workbench": "workshop", "terminal": "opsdesk"}[kind]
-	_prop(k, foot, sc, 0.55 if kind != "garage" else 0.62)
+	var spr := _prop(k, foot, sc, 0.55 if kind != "garage" else 0.62)
+	if kind == "garage": van = spr
 	var spot := foot + Vector2(0, 70) if kind != "garage" else foot + Vector2(0, -260)
 	if kind == "garage": spot = foot + Vector2(-210, -40)
 	stations.append({"kind": kind, "label": label, "sub": sub, "spot": spot})
@@ -206,6 +268,16 @@ func record_path(_p: Vector2) -> void: pass
 
 func _process(dt: float) -> void:
 	t += dt
+	ring_fx.queue_redraw()
+	for f in flicker:
+		var l: PointLight2D = f.light
+		if f.get("screen", false):
+			l.energy = f.base * (0.85 + 0.15 * sin(t * 17.0) * sin(t * 3.1))
+		elif f.bad:
+			l.energy = f.base * (0.2 if fmod(t, 4.3) < 0.12 or fmod(t, 4.3) > 4.2 else 1.0)
+	if departing:
+		prompt_box.visible = false
+		return
 	cam.position = player.position
 	active = {}
 	for s in stations:
@@ -222,6 +294,7 @@ func _process(dt: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if panel != null: return
+	if departing: return
 	if event.is_action_pressed("interact") and not active.is_empty():
 		open_panel(active.kind)
 	elif event.is_action_pressed("pause"):
@@ -231,6 +304,7 @@ func open_panel(kind: String) -> void:
 	var scripts := {"armory": "res://scripts/ui/shop_panel.gd", "workbench": "res://scripts/ui/shop_panel.gd",
 		"terminal": "res://scripts/ui/terminal_panel.gd", "garage": "res://scripts/ui/garage_panel.gd",
 		"menu": "res://scripts/ui/hub_menu.gd"}
+	Sfx.ui("open", -8.0)
 	panel = load(scripts[kind]).new()
 	panel.set("mode", kind)
 	panel.hub = self
@@ -238,7 +312,28 @@ func open_panel(kind: String) -> void:
 	player.velocity = Vector2.ZERO
 
 func close_panel() -> void:
-	if panel: panel.queue_free()
+	if panel:
+		Sfx.ui("close", -10.0)
+		panel.queue_free()
 	panel = null
 	player._setup_from_loadout()
 	_refresh_hud()
+
+
+## Départ en mission : le mercenaire monte, le van démarre et sort par le portail.
+func depart() -> void:
+	if departing: return
+	close_panel()
+	departing = true
+	Sfx.ui("click")
+	Sfx.at("van_start", van.global_position, 4.0, 0.0)
+	var tw := create_tween()
+	tw.tween_property(player, "global_position", van.global_position + Vector2(-70, -30), 0.5)
+	tw.tween_callback(func(): player.visible = false)
+	tw.tween_property(cam, "position", van.global_position + Vector2(0, 80), 0.6).set_trans(Tween.TRANS_SINE)
+	tw.tween_interval(0.5)
+	tw.tween_property(van, "position:y", van.position.y + 420, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	var shd: Node2D = van.get_meta("shadow")
+	tw.parallel().tween_property(shd, "position:y", shd.position.y + 420, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(van, "position:x", van.position.x + 6, 0.2).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func(): Game.goto("res://scenes/mission.tscn"))

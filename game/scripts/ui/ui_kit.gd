@@ -130,9 +130,27 @@ static func button(text: String, cb: Callable, min_w := 0) -> Button:
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(min_w, 46)
+	b.pressed.connect(func(): Sfx.ui("click", -9.0))
 	b.pressed.connect(cb)
 	b.focus_mode = Control.FOCUS_ALL
+	animate_button(b)
 	return b
+
+## Survol animé : léger grossissement, éclaircissement et petit son.
+static func animate_button(b: BaseButton) -> void:
+	b.resized.connect(func(): b.pivot_offset = b.size / 2)
+	b.mouse_entered.connect(func():
+		if b.disabled: return
+		Sfx.ui("hover", -20.0)
+		var tw := b.create_tween().set_parallel()
+		tw.tween_property(b, "scale", Vector2(1.025, 1.025), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(b, "modulate", Color(1.15, 1.15, 1.2), 0.09))
+	b.mouse_exited.connect(func():
+		var tw := b.create_tween().set_parallel()
+		tw.tween_property(b, "scale", Vector2.ONE, 0.12)
+		tw.tween_property(b, "modulate", Color.WHITE, 0.12))
+	b.button_down.connect(func(): b.create_tween().tween_property(b, "scale", Vector2(0.97, 0.97), 0.05))
+	b.button_up.connect(func(): b.create_tween().tween_property(b, "scale", Vector2(1.025, 1.025), 0.08))
 
 static func vbox(sep := 10) -> VBoxContainer:
 	var v := VBoxContainer.new()

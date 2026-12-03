@@ -43,6 +43,7 @@ var finished := false
 var abort_t := 0.0
 var prompt := ""
 var focus: Dictionary = {}
+var pending_lights: Array = []
 
 func _ready() -> void:
 	contract = Game.contract(Game.selected_contract)
@@ -50,14 +51,79 @@ func _ready() -> void:
 	var seed: int = int(contract.seed) + int(Game.seed_offsets.get(contract.id, 0)) * 7919
 	layout = MapGen.generate(contract.gang, seed, contract.objective, int(contract.difficulty))
 	_build()
-	var tint := CanvasModulate.new()
-	tint.color = gang.tint
-	add_child(tint)
+	_setup_atmosphere()
 	hud = load("res://scripts/ui/mission_hud.gd").new()
 	hud.mission = self
 	add_child(hud)
 	hud.toast("%s — %s" % [contract.name.to_upper(), gang.name], UIKit.INK)
 	hud.toast(DB.OBJECTIVES[contract.objective].label, UIKit.GOLD)
+
+# ================================================================ ambiance
+const ATMOS := {
+	"desperados": {"tint": Color(1.0, 0.86, 0.72), "particles": "dust", "amb": "amb_desert", "player_light": 0.0, "lights": 0.55},
+	"syndicat": {"tint": Color(0.34, 0.4, 0.58), "particles": "rain", "amb": "amb_city", "player_light": 0.75, "lights": 1.25},
+	"gang": {"tint": Color(0.78, 0.64, 0.58), "particles": "ash", "amb": "amb_wild", "player_light": 0.35, "lights": 0.95},
+}
+var flicker: Array = []
+var atmos := {}
+
+func _setup_atmosphere() -> void:
+	atmos = ATMOS.get(contract.gang, ATMOS.desperados)
+	for pl in pending_lights: _prop_lights(pl[0], pl[1])
+	pending_lights.clear()
+	var tint := CanvasModulate.new()
+	tint.color = atmos.tint
+	add_child(tint)
+	var parts := Vfx.ambient(atmos.particles)
+	cam.add_child(parts)
+	if float(atmos.player_light) > 0:
+		var pl := Vfx.point_light(Color(1, 0.93, 0.8), float(atmos.player_light), 520)
+		player.add_child(pl)
+	Sfx.play_ambience(atmos.amb)
+	Sfx.play_music("music_tension")
+	# Halo vert sur le van d'extraction.
+	var ex := Vector2(layout.extract[0], layout.extract[1])
+	var vl := Vfx.point_light(Color(0.45, 1.0, 0.55), 0.9, 360)
+	vl.position = ex
+	add_child(vl)
+	flicker.append({"light": vl, "base": 0.9, "speed": 2.0, "amp": 0.25, "phase": 0.0})
+
+## Lumières attachées aux décors (portes, miradors, générateurs, feux).
+func _prop_lights(p: Dictionary, spr: Sprite2D) -> void:
+	var k: float = atmos.get("lights", 0.6)
+	var foot := Vector2(p.x, p.y)
+	var h: float = spr.texture.get_height() * float(p.scale)
+	var add := func(pos: Vector2, col: Color, e: float, size: float, amp := 0.08, speed := 9.0):
+		var l := Vfx.point_light(col, e * k, size)
+		l.position = pos
+		add_child(l)
+		flicker.append({"light": l, "base": e * k, "speed": speed, "amp": amp, "phase": randf() * TAU})
+	match p.kind:
+		"main":
+			add.call(foot + Vector2(0, 20), Color(1, 0.78, 0.45), 1.1, 700)
+		"building":
+			add.call(foot + Vector2(0, 14), Color(1, 0.8, 0.5), 0.8, 420)
+		"tower":
+			add.call(foot + Vector2(0, -h * 0.4), Color(0.95, 0.95, 1.0), 1.2 if contract.gang == "syndicat" else 0.7, 640, 0.04, 3.0)
+		"generator":
+			add.call(foot + Vector2(0, -10), Color(0.5, 0.8, 1.0), 0.7, 260, 0.35, 23.0)
+		"cover":
+			if "barrel" in String(p.key) and contract.gang != "desperados" and randf() < 0.5:
+				add.call(foot + Vector2(0, -h * 0.6), Color(1, 0.55, 0.2), 1.0, 380, 0.3, 13.0)
+				var fire := CPUParticles2D.new()
+				fire.position = foot + Vector2(0, -h * 0.7)
+				fire.amount = 14
+				fire.lifetime = 0.8
+				fire.texture = Vfx.soft_tex()
+				fire.direction = Vector2(0, -1)
+				fire.spread = 18
+				fire.initial_velocity_min = 20
+				fire.initial_velocity_max = 50
+				fire.scale_amount_min = 0.15
+				fire.scale_amount_max = 0.35
+				fire.color_ramp = Vfx.grad([0.0, 0.4, 1.0], [Color(1, 0.9, 0.5, 0.9), Color(1, 0.45, 0.1, 0.7), Color(0.3, 0.3, 0.3, 0)])
+				fire.z_index = 30
+				add_child(fire)
 
 # ================================================================ construction
 func _build() -> void:
@@ -102,7 +168,9 @@ func _build() -> void:
 		s.scale = Vector2.ONE * float(b.scale)
 		s.offset = Vector2(0, -s.texture.get_height() / 2.0)
 		s.position = Vector2(b.x, b.y)
+		s.material = Vfx.sway_material(3.5 if "tree" in String(b.key) else 2.0, randf() * TAU)
 		world.add_child(s)
+		add_child(Vfx.drop_shadow(s, 0.55))
 		var center := Vector2(b.x, b.y - s.texture.get_height() * float(b.scale) * 0.35)
 		bush_list.append({"pos": center, "r": float(b.radius), "sprite": s})
 
@@ -166,6 +234,11 @@ func _add_prop(p: Dictionary) -> void:
 	else:
 		s.rotation = float(p.rot)
 	world.add_child(s)
+	if is_zero_approx(float(p.rot)) and p.kind != "fence":
+		add_child(Vfx.drop_shadow(s, 0.55))
+	if p.kind == "nature" and ("tree" in String(p.key) or "bush" in String(p.key)):
+		s.material = Vfx.sway_material(2.5, randf() * TAU)
+	pending_lights.append([p, s])
 	var r := Rect2(p.solid[0], p.solid[1], p.solid[2], p.solid[3])
 	var body := StaticBody2D.new()
 	body.collision_layer = 1 | (2 if p.blocks_view else 0)
@@ -262,6 +335,7 @@ func raise_alarm(pos: Vector2, reason: String) -> void:
 	alarm_t = 35.0
 	if alarm: return
 	alarm = true
+	Sfx.set_alarm(true)
 	alarms += 1
 	events.append({"kind": "alarm", "x": pos.x, "y": pos.y})
 	hud.toast("ALARME — %s" % reason, UIKit.RED)
@@ -273,7 +347,9 @@ func on_enemy_down(e: Enemy, ko: bool) -> void:
 	else: kills += 1
 	bodies.append(e)
 	events.append({"kind": "ko" if ko else "kill", "x": e.global_position.x, "y": e.global_position.y})
-	if not ko: hud.toast("Mort provoquée : −%d $" % Scoring.KILL_PENALTY, UIKit.RED)
+	if not ko:
+		hud.toast("Mort provoquée : −%d $" % Scoring.KILL_PENALTY, UIKit.RED)
+		Vfx.decal(self, e.global_position, Color(0.3, 0.02, 0.02, 0.6), 26)
 
 func on_player_hurt() -> void:
 	hud.hurt_flash()
@@ -284,8 +360,21 @@ func _on_player_died() -> void:
 	finish(false, "Vous êtes mort")
 
 # ================================================================ combat
-func player_shot(from: Vector2, dir: Vector2, rng: float, dmg: float, _sil: bool) -> void:
+func _shot_sound(wid: String) -> String:
+	match wid:
+		"sniper": return "shot_sniper"
+		"smg": return "shot_smg"
+		"p9", "p45", "pistol": return "shot_pistol"
+		"shotgun": return "shot_shotgun"
+	return "shot_rifle"
+
+func player_shot(from: Vector2, dir: Vector2, rng: float, dmg: float, sil: bool) -> void:
 	shots += 1
+	Vfx.muzzle(fx, from, dir, sil)
+	Sfx.at("shot_sil" if sil else _shot_sound(player.weapon_id()), from, -2.0 if sil else 0.0)
+	if player.weapon_id() != "sniper" or true:
+		Vfx.casing(self, player.global_position + dir * 10, dir)
+	if not sil: hud.shake(2.5 if player.weapon_id() != "sniper" else 6.0)
 	var q := PhysicsRayQueryParameters2D.create(from, from + dir * rng, 1 | ENEMY_BIT)
 	var r := get_world_2d().direct_space_state.intersect_ray(q)
 	var end := from + dir * rng
@@ -294,12 +383,20 @@ func player_shot(from: Vector2, dir: Vector2, rng: float, dmg: float, _sil: bool
 		if r.collider is Enemy:
 			hits += 1
 			r.collider.hit(dmg, player.global_position)
-			_fx_spark(end, Color(0.8, 0.1, 0.1))
+			Vfx.burst(fx, end, Color(0.7, 0.05, 0.05), 12, 160, 0.45, dir, 35, 5)
+			Vfx.decal(self, end + dir * 14, Color(0.35, 0.02, 0.02, 0.55), 12)
+			Sfx.at("hit", end, -4.0)
 		else:
 			_fx_spark(end, Color(1, 0.85, 0.5))
+			Vfx.burst(fx, end, Color(1, 0.85, 0.5), 8, 220, 0.3, -dir, 70, 3)
+			Vfx.smoke(fx, end, 3, 14, 0.7)
+			if randf() < 0.3: Sfx.at("ricochet", end, -8.0, 0.2)
 	_fx_tracer(from, end, Color(1, 0.9, 0.6, 0.9))
 
-func enemy_shot(_e: Enemy, from: Vector2, dir: Vector2, rng: float, dmg: float) -> void:
+func enemy_shot(e: Enemy, from: Vector2, dir: Vector2, rng: float, dmg: float) -> void:
+	Vfx.muzzle(fx, from, dir, false)
+	var near := from.distance_to(player.global_position) < 700
+	Sfx.at(_shot_sound(String(e.data.weapon)) if near else "shot_far", from, -3.0)
 	var q := PhysicsRayQueryParameters2D.create(from, from + dir * rng, 1 | PLAYER_BIT)
 	var r := get_world_2d().direct_space_state.intersect_ray(q)
 	var end := from + dir * rng
@@ -312,10 +409,13 @@ func enemy_shot(_e: Enemy, from: Vector2, dir: Vector2, rng: float, dmg: float) 
 			if player.velocity.length() > 40.0: chance *= 0.7
 			if randf() < chance:
 				r.collider.hurt(dmg)
+				Vfx.burst(fx, end, Color(0.7, 0.05, 0.05), 10, 150, 0.4, dir, 35, 5)
+				Sfx.at("hit", end, -2.0)
 			else:
 				end = from + dir * minf(rng, d + 220.0)
 		else:
 			_fx_spark(end, Color(1, 0.85, 0.5))
+			Vfx.burst(fx, end, Color(1, 0.8, 0.5), 6, 200, 0.3, -dir, 70, 3)
 	_fx_tracer(from, end, Color(1, 0.55, 0.4, 0.8))
 
 func player_melee(pos: Vector2, dir: Vector2) -> void:
@@ -343,6 +443,8 @@ func try_takedown() -> bool:
 			best = e
 	if best == null: return false
 	player.busy_t = 0.6
+	Sfx.at("takedown", best.global_position, 0.0)
+	player.rig.kick(-8.0)
 	best.die(true)
 	emit_noise(player.global_position, 70, "step", player)
 	return true
@@ -350,11 +452,17 @@ func try_takedown() -> bool:
 func throw_grenade(from: Vector2, to: Vector2) -> void:
 	var g := Node2D.new()
 	g.position = from
-	g.draw.connect(func(): g.draw_circle(Vector2.ZERO, 6, Color("3d4a2c")); g.draw_circle(Vector2(-2, -2), 2, Color("7a8a5a")))
+	g.draw.connect(func(): g.draw_circle(Vector2.ZERO, 6, Color("3d4a2c")); g.draw_circle(Vector2(-2, -2), 2, Color("7a8a5a")); g.draw_circle(Vector2(3, -4), 1.5, Color(1, 0.3, 0.2)))
 	fx.add_child(g)
+	Sfx.at("swish", from, -6.0)
 	var tw := create_tween()
+	tw.set_parallel()
 	tw.tween_property(g, "position", to, 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(0.9)
+	tw.tween_property(g, "rotation", 14.0, 0.55)
+	tw.tween_property(g, "scale", Vector2(1.6, 1.6), 0.27).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(g, "scale", Vector2.ONE, 0.28).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(func(): Sfx.at("grenade_bounce", to, -4.0))
+	tw.chain().tween_interval(0.9)
 	tw.tween_callback(func():
 		_explode(g.position)
 		g.queue_free())
@@ -369,6 +477,17 @@ func _explode(p: Vector2) -> void:
 	var dp := player.global_position.distance_to(p)
 	if dp < R: player.hurt(70.0 * (1.0 - dp / R))
 	emit_noise(p, 1100, "gunshot")
+	Sfx.at("explosion", p, 2.0, 0.05)
+	Vfx.burst(fx, p, Color(1, 0.75, 0.3), 40, 520, 0.6, Vector2.ZERO, 180, 5)
+	Vfx.burst(fx, p, Color(0.25, 0.22, 0.2), 24, 300, 1.2, Vector2.ZERO, 180, 7, 200)
+	Vfx.smoke(fx, p, 18, 70, 2.6, Color(0.3, 0.28, 0.27, 0.65))
+	Vfx.decal(self, p, Color(0.06, 0.05, 0.04, 0.55), 70)
+	var bl := Vfx.point_light(Color(1, 0.6, 0.25), 3.0, 900)
+	bl.position = p
+	add_child(bl)
+	var tl := create_tween()
+	tl.tween_property(bl, "energy", 0.0, 0.6)
+	tl.tween_callback(bl.queue_free)
 	var boom := Node2D.new()
 	boom.position = p
 	var t := [0.0]
@@ -380,7 +499,7 @@ func _explode(p: Vector2) -> void:
 	var tw := create_tween()
 	tw.tween_method(func(v): t[0] = v; boom.queue_redraw(), 0.0, 1.0, 0.45)
 	tw.tween_callback(boom.queue_free)
-	hud.shake(10.0)
+	hud.shake(16.0)
 
 # ================================================================ interactions
 func _update_focus() -> void:
@@ -462,22 +581,27 @@ func _interact() -> void:
 				"sabotage":
 					return
 				"cash":
+					Sfx.ui("buy", -4.0)
 					loot_value += m.value
 					hud.toast("+%s" % UIKit.money(m.value), UIKit.GREEN)
 				"ammo":
+					Sfx.at("reload", m.position, -2.0)
 					player.add_ammo()
 					hud.toast("Munitions récupérées", UIKit.BLUE)
 				"intel":
+					Sfx.ui("notify", -2.0)
 					intel_found = true
 					var info: Dictionary = DB.INTEL[contract.id]
 					hud.show_intel(info.title, info.body)
 				_:
 					_objective_done()
 			m.taken = true
+			Vfx.burst(fx, m.position, Color(1, 0.85, 0.4), 18, 160, 0.6, Vector2.UP, 70, 4)
 			m.queue_redraw()
 		"body":
 			var b: Enemy = focus.node
 			b.searched = true
+			Sfx.ui("buy", -6.0)
 			var cash := randi_range(2, 6) * 10
 			loot_value += cash
 			var w: Dictionary = player.weapon()
@@ -495,6 +619,7 @@ func _interact() -> void:
 
 func _objective_done() -> void:
 	objectives_done += 1
+	Sfx.ui("achievement" if objectives_done >= objectives_total else "equip", -2.0)
 	if objectives_done >= objectives_total:
 		hud.toast("Objectif accompli — rejoignez le van", UIKit.GOLD)
 	else:
@@ -513,6 +638,7 @@ func _hack() -> void:
 		hud.toast("Plus de piratage disponible", UIKit.MUTED)
 		return
 	player.hacks -= 1
+	Sfx.at("hack", hp.pos, -2.0)
 	match hp.kind:
 		"camera":
 			hp.node.disabled_t = 25.0
@@ -541,6 +667,7 @@ func _process(dt: float) -> void:
 		if anyone_alert: alarm_t = maxf(alarm_t, 10.0)
 		if alarm_t <= 0:
 			alarm = false
+			Sfx.set_alarm(false)
 			hud.toast("L'alarme retombe… les gardes restent sur leurs gardes", UIKit.MUTED)
 	# Brouillard : on ne voit que ce que le mercenaire voit.
 	var pp := player.global_position
@@ -555,6 +682,9 @@ func _process(dt: float) -> void:
 	for b in bush_list:
 		var inside: bool = pp.distance_to(b.pos) < b.r
 		b.sprite.modulate.a = move_toward(b.sprite.modulate.a, 0.45 if inside else 1.0, dt * 4)
+	for f in flicker:
+		var l: PointLight2D = f.light
+		l.energy = f.base * (1.0 + f.amp * (sin(time * f.speed + f.phase) * 0.6 + sin(time * f.speed * 2.3 + f.phase) * 0.4))
 	_update_focus()
 	# Caméra avec anticipation vers le viseur.
 	var look := (get_global_mouse_position() - pp).limit_length(600.0) * 0.28
@@ -564,6 +694,9 @@ func _process(dt: float) -> void:
 func finish(success: bool, reason: String) -> void:
 	if finished: return
 	finished = true
+	Sfx.set_alarm(false)
+	Sfx.play_music("")
+	Sfx.ui("success" if success else "error", -2.0)
 	var r := Scoring.evaluate({
 		"success": success, "kills": kills, "kos": kos, "detections": detections, "alarms": alarms,
 		"enemies": enemies.size(), "loot": loot_value, "reward": int(contract.reward), "bonus": int(contract.bonus)})

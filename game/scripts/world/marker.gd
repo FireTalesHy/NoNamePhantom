@@ -11,6 +11,7 @@ var t := 0.0
 var tex: Texture2D
 var tex_scale := 1.0
 var tint := Color.WHITE
+var light: PointLight2D
 
 const TEX := {"crates": ["d_crate", 0.75], "samples": ["g_crate2", 0.9], "cash_obj": ["d_icebox", 0.7]}
 
@@ -20,9 +21,15 @@ func setup(k: String) -> void:
 		tex = load("res://assets/sprites/%s.png" % TEX[k][0])
 		tex_scale = TEX[k][1]
 	if k == "samples": tint = Color(0.75, 1.0, 1.0)
+	if is_objective() or k == "intel":
+		light = Vfx.point_light(UIKit.GOLD if k != "intel" else UIKit.BLUE, 0.7, 240)
+		add_child(light)
 
 func _process(dt: float) -> void:
 	t += dt
+	if light:
+		light.visible = not taken
+		light.energy = 0.55 + 0.25 * sin(t * 3.0)
 	queue_redraw()
 
 func is_objective() -> bool:
@@ -36,7 +43,8 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, 26 + pulse * 4, 0, TAU, 40, Color(col, 0.55 if highlight else 0.3), 2)
 	if tex:
 		var sz := tex.get_size() * tex_scale
-		draw_texture_rect(tex, Rect2(-sz.x / 2, -sz.y + 12, sz.x, sz.y), false, tint)
+		var fl := -absf(sin(t * 2.0)) * 4.0 if is_objective() else 0.0
+		draw_texture_rect(tex, Rect2(-sz.x / 2, -sz.y + 12 + fl, sz.x, sz.y), false, tint)
 		return
 	match kind:
 		"documents", "intel":

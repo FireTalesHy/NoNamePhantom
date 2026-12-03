@@ -12,6 +12,7 @@ config/icon="res://assets/sprites/player_rifle.png"
 [autoload]
 
 Game="*res://scripts/autoload/game.gd"
+Sfx="*res://scripts/autoload/sfx.gd"
 
 [display]
 

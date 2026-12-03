@@ -38,6 +38,9 @@ var look_t := 0.0
 var cone := PackedVector2Array()
 var body_check_t := 0.0
 var sprite: Sprite2D
+var rig: CharRig
+var cone_node: Node2D
+var hit_from := Vector2.ZERO
 
 func setup(lvl: Node, t: String, pos: Vector2, rt: Array, face: float) -> void:
 	level = lvl
@@ -61,11 +64,17 @@ func _ready() -> void:
 	c.radius = 14
 	shape.shape = c
 	add_child(shape)
-	sprite = Sprite2D.new()
+	rig = CharRig.new()
+	rig.fx_parent = level.fx
+	sprite = rig.sprite
 	sprite.texture = load("res://assets/sprites/%s.png" % data.sprite)
 	var s := SPRITE_H * (1.12 if data.get("boss", false) else 1.0) / sprite.texture.get_height()
 	sprite.scale = Vector2(s, s)
-	add_child(sprite)
+	add_child(rig)
+	cone_node = Node2D.new()
+	cone_node.z_index = -8
+	cone_node.draw.connect(_draw_cone)
+	add_child(cone_node)
 	modulate.a = 0.0
 
 func alive() -> bool:
@@ -109,8 +118,10 @@ func _physics_process(dt: float) -> void:
 		S.SEARCH: _search(dt)
 	move_and_slide()
 	sprite.rotation = facing - PI / 2
+	rig.animate(dt, velocity, float(data.speed), facing)
 	_update_cone()
 	queue_redraw()
+	cone_node.queue_redraw()
 
 func _perceive(dt: float) -> void:
 	var pl: Player = level.player
@@ -161,6 +172,8 @@ func _go_alert(seen: bool) -> void:
 	reaction = randf_range(0.6, 1.0)
 	alert_t = 0.0
 	lost_t = 0.0
+	if was != S.ALERT:
+		Sfx.at("spotted", global_position, -6.0, 0.05)
 	if seen and was != S.ALERT:
 		level.on_detected(self)
 	level.shout(global_position, last_known, self)
@@ -316,6 +329,8 @@ func hit(dmg: float, from: Vector2) -> void:
 	if state != S.ALERT:
 		dmg *= 2.0   # attaque surprise
 	hp -= dmg
+	hit_from = from
+	rig.hit()
 	if hp <= 0:
 		die(false)
 		return
@@ -326,9 +341,10 @@ func die(knockout: bool) -> void:
 	state = S.KO if knockout else S.DEAD
 	velocity = Vector2.ZERO
 	collision_layer = 0
-	sprite.rotation = facing
-	sprite.modulate = Color(0.75, 0.75, 0.8) if knockout else Color(0.55, 0.42, 0.42)
+	var away := global_position - hit_from if hit_from != Vector2.ZERO else -Vector2.from_angle(facing)
+	rig.fall(away, knockout)
 	cone = PackedVector2Array()
+	cone_node.queue_redraw()
 	z_index = -1
 	level.on_enemy_down(self, knockout)
 	queue_redraw()
@@ -351,19 +367,34 @@ func _update_cone() -> void:
 func _draw() -> void:
 	if not alive():
 		return
-	if cone.size() > 2:
-		var col := Color(1, 1, 1, 0.07)
-		if state == S.ALERT: col = Color(UIKit.RED, 0.2)
-		elif state in [S.SUSPICIOUS, S.INVESTIGATE, S.SEARCH, S.DISTRACTED] or meter > 0.1:
-			col = Color(UIKit.GOLD, 0.13 + meter * 0.1)
-		draw_colored_polygon(cone, col)
 	# Indicateur au-dessus de la tête.
 	var top := Vector2(0, -48)
 	if state == S.ALERT:
-		draw_string(UIKit.title_font, top + Vector2(-6, 0), "!", HORIZONTAL_ALIGNMENT_CENTER, -1, 30, UIKit.RED)
+		var pop := 1.0 + maxf(0.0, 0.5 - state_t) * 1.6
+		var bob := sin(state_t * 8.0) * 2.0
+		draw_set_transform(top + Vector2(0, bob), 0, Vector2(pop, pop))
+		draw_circle(Vector2(0, -10), 15, Color(0.1, 0.02, 0.02, 0.75))
+		draw_string(UIKit.title_font, Vector2(-7, 2), "!", HORIZONTAL_ALIGNMENT_CENTER, -1, 30, UIKit.RED)
+		draw_set_transform(Vector2.ZERO)
 	elif meter > 0.02:
 		draw_arc(top + Vector2(0, -8), 11, -PI / 2, -PI / 2 + TAU * meter, 24, UIKit.GOLD, 4)
 		if state in [S.SUSPICIOUS, S.INVESTIGATE, S.SEARCH, S.DISTRACTED]:
 			draw_string(UIKit.title_font, top + Vector2(-5, 2), "?", HORIZONTAL_ALIGNMENT_CENTER, -1, 20, UIKit.GOLD)
 	if marked_t > 0:
 		draw_arc(Vector2.ZERO, 30, 0, TAU, 32, Color(UIKit.RED, 0.8), 2)
+
+func _draw_cone() -> void:
+	if not alive(): return
+	if cone.size() > 2:
+		var col := Color(1, 0.97, 0.85, 0.16)
+		if state == S.ALERT: col = Color(UIKit.RED, 0.34)
+		elif state in [S.SUSPICIOUS, S.INVESTIGATE, S.SEARCH, S.DISTRACTED] or meter > 0.1:
+			col = Color(UIKit.GOLD, 0.22 + meter * 0.14)
+		# Dégradé : opaque près du garde, transparent au bout du regard.
+		var cols := PackedColorArray()
+		var r := view_range()
+		for i in cone.size():
+			var k := cone[i].length() / r
+			cols.append(Color(col, col.a * (1.0 - k * 0.92)))
+		cone_node.draw_polygon(cone, cols)
+		cone_node.draw_polyline(cone.slice(1), Color(col, col.a * 0.5), 1.0)

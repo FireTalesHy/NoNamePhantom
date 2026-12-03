@@ -35,13 +35,13 @@ func build() -> void:
 	for k in DB.STAT_LABELS:
 		right.add_child(UIKit.stat_bar(DB.STAT_LABELS[k], st[k]))
 	right.add_child(UIKit.spacer(10))
-	var go := UIKit.button("PARTIR EN MISSION", func(): Game.goto("res://scenes/mission.tscn"), 420)
+	var go := UIKit.button("PARTIR EN MISSION", func(): hub.depart(), 420)
 	go.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	go.custom_minimum_size.y = 64
 	go.add_theme_font_override("font", UIKit.title_font)
 	go.add_theme_font_size_override("font_size", 26)
-	for st in ["normal", "focus", "hover"]:
-		go.add_theme_stylebox_override(st, UIKit.flat_box(Color("24361f") if st == "normal" else Color("2f4a28"), UIKit.GREEN, 12))
+	for sname in ["normal", "focus", "hover"]:
+		go.add_theme_stylebox_override(sname, UIKit.flat_box(Color("24361f") if sname == "normal" else Color("2f4a28"), UIKit.GREEN, 12))
 	right.add_child(go)
 	right.add_child(UIKit.button("Changer de contrat (terminal)", func():
 		hub.close_panel()

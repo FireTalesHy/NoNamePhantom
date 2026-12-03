@@ -12,11 +12,23 @@ func check(cond: bool, msg: String) -> void:
 		printerr("ÉCHEC : ", msg)
 
 func _initialize() -> void:
+	test_scripts_compile()
 	test_scoring()
 	test_mapgen()
 	test_loadout()
 	print("Tests : %d réussis, %d échoués" % [passed, failures])
 	quit(1 if failures > 0 else 0)
+
+## Chaque script du jeu doit se compiler (une erreur de syntaxe fait planter le jeu exporté).
+func test_scripts_compile() -> void:
+	var dirs := ["res://scripts"]
+	while not dirs.is_empty():
+		var d: String = dirs.pop_back()
+		for sub in DirAccess.get_directories_at(d): dirs.append(d + "/" + sub)
+		for f in DirAccess.get_files_at(d):
+			if not f.ends_with(".gd"): continue
+			var sc: GDScript = load(d + "/" + f)
+			check(sc != null and sc.can_instantiate(), "le script se compile : %s/%s" % [d, f])
 
 func test_scoring() -> void:
 	var base := {"success": true, "kills": 0, "kos": 2, "detections": 0, "alarms": 0, "enemies": 10, "loot": 300, "reward": 1000, "bonus": 600}
