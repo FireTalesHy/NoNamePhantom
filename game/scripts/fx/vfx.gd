@@ -52,16 +52,30 @@ static func shader(name: String) -> Shader:
 	var s := Shader.new()
 	match name:
 		"flash":
-			# Clignotement blanc (impact) + contour sombre pour la lisibilité.
+			# Personnage : jambes animées (marche), éclair blanc d'impact, contour.
 			s.code = """shader_type canvas_item;
 uniform float flash = 0.0;
 uniform vec4 outline_color : source_color = vec4(0.0, 0.0, 0.0, 0.0);
+uniform float walk_phase = 0.0;
+uniform float walk_amt = 0.0;
+uniform float leg_start = 0.62;
+uniform float split = 0.5;
+vec2 warp(vec2 uv) {
+	float k = smoothstep(leg_start, 1.0, uv.y);
+	float side = uv.x < split ? 1.0 : -1.0;
+	uv.y += side * sin(walk_phase) * walk_amt * 0.07 * k;
+	uv.x += side * cos(walk_phase) * walk_amt * 0.015 * k;
+	float arm = smoothstep(0.3, 0.55, uv.y) * (1.0 - smoothstep(0.55, 0.7, uv.y));
+	uv.y -= side * sin(walk_phase) * walk_amt * 0.02 * arm;
+	return uv;
+}
 void fragment() {
-	vec4 c = texture(TEXTURE, UV);
+	vec2 uv = warp(UV);
+	vec4 c = texture(TEXTURE, uv);
 	if (outline_color.a > 0.0 && c.a < 0.5) {
-		vec2 px = TEXTURE_PIXEL_SIZE * 2.0;
-		float a = texture(TEXTURE, UV + vec2(px.x, 0)).a + texture(TEXTURE, UV - vec2(px.x, 0)).a
-			+ texture(TEXTURE, UV + vec2(0, px.y)).a + texture(TEXTURE, UV - vec2(0, px.y)).a;
+		vec2 px = TEXTURE_PIXEL_SIZE * 2.5;
+		float a = texture(TEXTURE, uv + vec2(px.x, 0)).a + texture(TEXTURE, uv - vec2(px.x, 0)).a
+			+ texture(TEXTURE, uv + vec2(0, px.y)).a + texture(TEXTURE, uv - vec2(0, px.y)).a;
 		if (a > 0.5) c = vec4(outline_color.rgb, outline_color.a);
 	}
 	c.rgb = mix(c.rgb, vec3(1.0), flash);

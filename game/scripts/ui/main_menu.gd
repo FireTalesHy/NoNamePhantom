@@ -103,14 +103,16 @@ func _ready() -> void:
 	v.add_child(UIKit.spacer(18))
 	var first: Button
 	if Game.has_save() and (Game.career.missions > 0 or Game.story_done > 0):
-		first = UIKit.button("Continuer", func(): Game.goto("res://scenes/hub.tscn"), 420)
+		first = UIKit.button("Continuer", func(): Game.goto("res://scenes/hub.tscn"), 420, "ENTRÉE")
 		v.add_child(first)
 	var ng := UIKit.button("Nouvelle partie", func():
 		Game.new_game()
 		Game.goto("res://scenes/hub.tscn"), 420)
 	v.add_child(ng)
 	if first == null: first = ng
-	v.add_child(UIKit.button("Quitter", func(): get_tree().quit(), 420))
+	var qb := UIKit.button("Quitter", func(): get_tree().quit(), 420)
+	UIKit.style_button(qb, UIKit.RED)
+	v.add_child(qb)
 	v.add_child(UIKit.spacer(24))
 	v.add_child(UIKit.para("Shooter d'infiltration en vue de dessus. Pillez les Desperados, le Syndicat et la Meute pour le compte de la Fondation Lumen… sans vous faire repérer.", 16, UIKit.MUTED))
 	add_child(v)

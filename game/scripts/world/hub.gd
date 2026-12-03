@@ -13,8 +13,7 @@ var active: Dictionary = {}
 var panel: Control
 var hud: CanvasLayer
 var ui_root: Control
-var prompt_box: PanelContainer
-var prompt_lbl: Label
+var prompt: WorldPrompt
 var money_lbl: Label
 var info_lbl: Label
 var notif_lbl: Label
@@ -236,12 +235,8 @@ func _build_hud() -> void:
 	v.add_child(notif_lbl)
 	top.add_child(v)
 	ui_root.add_child(top)
-	prompt_box = PanelContainer.new()
-	prompt_box.add_theme_stylebox_override("panel", UIKit.flat_box(Color(UIKit.BG, 0.9), UIKit.BLUE, 12))
-	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	prompt_lbl = UIKit.label("", 19, UIKit.INK, true)
-	prompt_box.add_child(prompt_lbl)
-	ui_root.add_child(prompt_box)
+	prompt = WorldPrompt.new()
+	ui_root.add_child(prompt)
 	var help := UIKit.label("ZQSD / WASD se déplacer · E utiliser un poste · Échap menu", 14, UIKit.MUTED)
 	help.position = Vector2(24, 0)
 	help.name = "Help"
@@ -276,17 +271,18 @@ func _process(dt: float) -> void:
 		elif f.bad:
 			l.energy = f.base * (0.2 if fmod(t, 4.3) < 0.12 or fmod(t, 4.3) > 4.2 else 1.0)
 	if departing:
-		prompt_box.visible = false
+		prompt.show_prompt("", prompt.position, -1, false)
 		return
 	cam.position = player.position
 	active = {}
 	for s in stations:
 		if player.position.distance_to(s.spot) < 95:
 			active = s
-	prompt_box.visible = not active.is_empty() and panel == null
-	if prompt_box.visible:
-		prompt_lbl.text = "[E] %s — %s" % [active.label, active.sub]
-		prompt_box.position = Vector2(ui_root.size.x / 2 - prompt_box.size.x / 2, ui_root.size.y - 120)
+	if not active.is_empty() and panel == null:
+		var sp: Vector2 = get_viewport().get_canvas_transform() * (player.position + Vector2(0, -100))
+		prompt.show_prompt("[E] %s" % active.label, sp, -1, false)
+	else:
+		prompt.show_prompt("", prompt.position, -1, false)
 	var help := ui_root.get_node("Help")
 	help.position.y = ui_root.size.y - 34
 	if notif_lbl.text != "":

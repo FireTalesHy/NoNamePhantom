@@ -17,14 +17,16 @@ func _ready() -> void:
 	v.add_child(UIKit.title("PAUSE", 40))
 	v.add_child(UIKit.caps("%s · %s" % [mission.gang.name, mission.contract.name]))
 	v.add_child(UIKit.spacer(8))
-	var resume := UIKit.button("Reprendre", func(): mission.toggle_pause())
+	var resume := UIKit.button("Reprendre", func(): mission.toggle_pause(), 0, "ÉCHAP")
 	v.add_child(resume)
 	v.add_child(UIKit.button("Recommencer la mission", func():
 		get_tree().paused = false
 		Game.goto("res://scenes/mission.tscn")))
-	v.add_child(UIKit.button("Abandonner et rentrer au hangar", func():
+	var ab := UIKit.button("Abandonner et rentrer au hangar", func():
 		get_tree().paused = false
-		Game.goto("res://scenes/hub.tscn")))
+		Game.goto("res://scenes/hub.tscn"))
+	UIKit.style_button(ab, UIKit.RED)
+	v.add_child(ab)
 	v.add_child(UIKit.spacer(6))
 	v.add_child(UIKit.para("Conseil : la discrétion paie. Ne pas être repéré rapporte un bonus, et chaque mort coûte %d $." % Scoring.KILL_PENALTY, 15, UIKit.MUTED))
 	p.add_child(v)

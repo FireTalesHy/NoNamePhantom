@@ -67,9 +67,7 @@ func _ready() -> void:
 	rig = CharRig.new()
 	rig.fx_parent = level.fx
 	sprite = rig.sprite
-	sprite.texture = load("res://assets/sprites/%s.png" % data.sprite)
-	var s := SPRITE_H * (1.12 if data.get("boss", false) else 1.0) / sprite.texture.get_height()
-	sprite.scale = Vector2(s, s)
+	rig.set_texture(load("res://assets/sprites/%s.png" % data.sprite), 74.0 * (1.15 if data.get("boss", false) else 1.0))
 	add_child(rig)
 	cone_node = Node2D.new()
 	cone_node.z_index = -8
@@ -117,7 +115,6 @@ func _physics_process(dt: float) -> void:
 		S.ALERT: _alert(dt)
 		S.SEARCH: _search(dt)
 	move_and_slide()
-	sprite.rotation = facing - PI / 2
 	rig.animate(dt, velocity, float(data.speed), facing)
 	_update_cone()
 	queue_redraw()
@@ -280,7 +277,7 @@ func _fire(dt: float) -> void:
 	for i in int(wdata.pellets):
 		var spread := deg_to_rad(float(wdata.spread))
 		var dir := Vector2.from_angle(facing + randf_range(-spread, spread))
-		level.enemy_shot(self, global_position + dir * 26, dir, float(wdata.range), float(wdata.damage))
+		level.enemy_shot(self, global_position + Vector2(0, -30) + dir * 26, dir, float(wdata.range), float(wdata.damage))
 	level.emit_noise(global_position, 600.0, "gunshot", self)
 
 func _search(dt: float) -> void:
@@ -368,7 +365,7 @@ func _draw() -> void:
 	if not alive():
 		return
 	# Indicateur au-dessus de la tête.
-	var top := Vector2(0, -48)
+	var top := Vector2(0, -92)
 	if state == S.ALERT:
 		var pop := 1.0 + maxf(0.0, 0.5 - state_t) * 1.6
 		var bob := sin(state_t * 8.0) * 2.0
@@ -381,7 +378,9 @@ func _draw() -> void:
 		if state in [S.SUSPICIOUS, S.INVESTIGATE, S.SEARCH, S.DISTRACTED]:
 			draw_string(UIKit.title_font, top + Vector2(-5, 2), "?", HORIZONTAL_ALIGNMENT_CENTER, -1, 20, UIKit.GOLD)
 	if marked_t > 0:
-		draw_arc(Vector2.ZERO, 30, 0, TAU, 32, Color(UIKit.RED, 0.8), 2)
+		draw_set_transform(Vector2.ZERO, 0, Vector2(1, 0.45))
+		draw_arc(Vector2.ZERO, 34, 0, TAU, 32, Color(UIKit.RED, 0.85), 3)
+		draw_set_transform(Vector2.ZERO)
 
 func _draw_cone() -> void:
 	if not alive(): return

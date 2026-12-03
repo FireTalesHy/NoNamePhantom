@@ -48,27 +48,56 @@ static func theme() -> Theme:
 	_theme = t
 	return t
 
-static func _button_box(state: String) -> StyleBoxFlat:
+## Bouton tactique biseauté (maquette « Interface ») : barre d'accent à gauche
+## qui s'élargit au survol, texte qui glisse, coins coupés.
+static func _button_box(state: String, accent := BLUE) -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
-	b.content_margin_left = 16
-	b.content_margin_right = 16
-	b.content_margin_top = 8
-	b.content_margin_bottom = 8
-	b.bg_color = PANEL2
-	b.border_color = LINE
+	b.content_margin_left = 18
+	b.content_margin_right = 44
+	b.content_margin_top = 9
+	b.content_margin_bottom = 9
+	b.bg_color = Color("1a2129")
+	b.border_color = Color(LINE, 0.9)
 	b.set_border_width_all(1)
-	b.border_width_left = 4
+	b.border_width_left = 3
+	b.corner_detail = 1
+	b.corner_radius_top_right = 12
+	b.corner_radius_bottom_left = 12
+	b.shadow_color = Color(0, 0, 0, 0.35)
+	b.shadow_size = 4
+	b.shadow_offset = Vector2(0, 3)
 	match state:
+		"normal":
+			b.border_color = Color(LINE, 0.9)
+			b.border_width_left = 3
 		"hover", "focus", "hover_pressed":
-			b.bg_color = Color("26303a")
-			b.border_color = BLUE
+			b.bg_color = Color("232d38")
+			b.border_color = accent
+			b.border_width_left = 8
+			b.content_margin_left = 26
+			b.shadow_color = Color(accent, 0.25)
+			b.shadow_size = 10
+			b.shadow_offset = Vector2.ZERO
 		"pressed":
-			b.bg_color = Color("2f3d4c")
-			b.border_color = BLUE
+			b.bg_color = Color(accent.darkened(0.55), 1.0)
+			b.border_color = accent.lightened(0.2)
+			b.border_width_left = 8
+			b.content_margin_left = 26
+			b.shadow_size = 0
 		"disabled":
-			b.bg_color = Color(PANEL2, 0.5)
-			b.border_color = Color(LINE, 0.5)
+			b.bg_color = Color("151a20", 0.7)
+			b.border_color = Color(LINE, 0.45)
+			b.shadow_size = 0
+	if state == "normal":
+		b.border_color = Color(LINE, 0.9)
 	return b
+
+## Habille un bouton existant avec la couleur d'accent voulue (ex. danger).
+static func style_button(b: Button, accent: Color) -> void:
+	for st in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+		var box := _button_box(st, accent)
+		if st == "normal": box.border_width_left = 3; box.border_color = Color(accent, 0.55)
+		b.add_theme_stylebox_override(st, box)
 
 static func panel_box(accent := BLUE, alpha := 0.97) -> StyleBoxFlat:
 	var b := StyleBoxFlat.new()
@@ -125,28 +154,69 @@ static func caps(text: String, color := MUTED, size := 14) -> Label:
 	l.add_theme_constant_override("outline_size", 0)
 	return l
 
-static func button(text: String, cb: Callable, min_w := 0) -> Button:
+static func button(text: String, cb: Callable, min_w := 0, key := "") -> Button:
 	var b := Button.new()
-	b.text = text
+	b.text = text.to_upper()
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(min_w, 46)
+	b.custom_minimum_size = Vector2(min_w, 48)
+	b.add_theme_constant_override("h_separation", 10)
+	_decorate(b, key)
 	b.pressed.connect(func(): Sfx.ui("click", -9.0))
 	b.pressed.connect(cb)
 	b.focus_mode = Control.FOCUS_ALL
 	animate_button(b)
 	return b
 
+## Chevron à droite (apparaît au survol) et badge de touche optionnel.
+static func _decorate(b: Button, key: String) -> void:
+	var chev := Label.new()
+	chev.text = "›"
+	theme()
+	chev.add_theme_font_override("font", bold_font)
+	chev.add_theme_font_size_override("font_size", 26)
+	chev.add_theme_color_override("font_color", BLUE)
+	chev.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	chev.position.x -= 28
+	chev.position.y -= 18
+	chev.modulate.a = 0.0
+	chev.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(chev)
+	b.set_meta("chev", chev)
+	if key != "":
+		var badge := PanelContainer.new()
+		var sb := flat_box(Color(0, 0, 0, 0.35), Color(MUTED, 0.6), 3)
+		sb.content_margin_left = 7
+		sb.content_margin_right = 7
+		badge.add_theme_stylebox_override("panel", sb)
+		var kl := label(key, 13, MUTED, true)
+		badge.add_child(kl)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		badge.position.x -= 62
+		badge.position.y -= 13
+		b.add_child(badge)
+
 ## Survol animé : léger grossissement, éclaircissement et petit son.
 static func animate_button(b: BaseButton) -> void:
 	b.resized.connect(func(): b.pivot_offset = b.size / 2)
+	b.focus_entered.connect(func():
+		var ch = b.get_meta("chev", null)
+		if ch: b.create_tween().tween_property(ch, "modulate:a", 1.0, 0.12))
+	b.focus_exited.connect(func():
+		var ch = b.get_meta("chev", null)
+		if ch and not b.is_hovered(): b.create_tween().tween_property(ch, "modulate:a", 0.0, 0.12))
 	b.mouse_entered.connect(func():
 		if b.disabled: return
 		Sfx.ui("hover", -20.0)
 		var tw := b.create_tween().set_parallel()
 		tw.tween_property(b, "scale", Vector2(1.025, 1.025), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(b, "modulate", Color(1.15, 1.15, 1.2), 0.09))
+		tw.tween_property(b, "modulate", Color(1.15, 1.15, 1.2), 0.09)
+		var ch = b.get_meta("chev", null)
+		if ch: tw.tween_property(ch, "modulate:a", 1.0, 0.12))
 	b.mouse_exited.connect(func():
 		var tw := b.create_tween().set_parallel()
+		var ch = b.get_meta("chev", null)
+		if ch: tw.tween_property(ch, "modulate:a", 0.0, 0.12)
 		tw.tween_property(b, "scale", Vector2.ONE, 0.12)
 		tw.tween_property(b, "modulate", Color.WHITE, 0.12))
 	b.button_down.connect(func(): b.create_tween().tween_property(b, "scale", Vector2(0.97, 0.97), 0.05))

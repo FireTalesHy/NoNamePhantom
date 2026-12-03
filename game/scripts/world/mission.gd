@@ -42,8 +42,12 @@ var events: Array = []
 var finished := false
 var abort_t := 0.0
 var prompt := ""
+var prompt_pos := Vector2.ZERO
+var hold_t := 0.0
+const HOLD := 0.55
 var focus: Dictionary = {}
 var pending_lights: Array = []
+var occluders: Array = []
 
 func _ready() -> void:
 	contract = Game.contract(Game.selected_contract)
@@ -125,6 +129,92 @@ func _prop_lights(p: Dictionary, spr: Sprite2D) -> void:
 				fire.z_index = 30
 				add_child(fire)
 
+# ================================================================ routes
+const ROAD_STYLE := {
+	"sand": {"road": "track", "street": "track", "path": "track", "trail": "track", "pad": "pad", "edge": Color(0.45, 0.33, 0.2, 0.35)},
+	"asphalt": {"road": "road", "street": "road", "path": "gravel", "trail": "gravel", "pad": "pad", "edge": Color(0.08, 0.08, 0.1, 0.5)},
+	"dirt": {"road": "gravel", "street": "gravel", "path": "track", "trail": "track", "pad": "concrete", "edge": Color(0.2, 0.18, 0.12, 0.4)},
+}
+
+func _road_line(pts: PackedVector2Array, width: float, tex_kind: String, col := Color.WHITE) -> Line2D:
+	var l := Line2D.new()
+	l.points = pts
+	l.width = width
+	l.default_color = col
+	l.joint_mode = Line2D.LINE_JOINT_ROUND
+	l.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	l.end_cap_mode = Line2D.LINE_CAP_ROUND
+	if tex_kind != "":
+		l.texture = Ground.texture(tex_kind)
+		l.texture_mode = Line2D.LINE_TEXTURE_TILE
+		l.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	l.z_index = -19
+	add_child(l)
+	return l
+
+func _build_roads() -> void:
+	var st: Dictionary = ROAD_STYLE.get(layout.ground, ROAD_STYLE.dirt)
+	var roads: Array = layout.get("roads", [])
+	var pads: Array = layout.get("pads", [])
+	# Dalles (place, parvis) : texture + bordure.
+	for pd in pads:
+		var rr := Rect2(pd[0], pd[1], pd[2], pd[3])
+		var edge := Polygon2D.new()
+		edge.polygon = PackedVector2Array([rr.position - Vector2(6, 6), Vector2(rr.end.x + 6, rr.position.y - 6), rr.end + Vector2(6, 6), Vector2(rr.position.x - 6, rr.end.y + 6)])
+		edge.color = st.edge
+		edge.z_index = -19
+		add_child(edge)
+		var poly := Polygon2D.new()
+		poly.polygon = PackedVector2Array([rr.position, Vector2(rr.end.x, rr.position.y), rr.end, Vector2(rr.position.x, rr.end.y)])
+		poly.texture = Ground.texture(st.pad)
+		poly.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		poly.texture_offset = rr.position
+		poly.z_index = -19
+		add_child(poly)
+	# Les plus larges d'abord, les sentiers par-dessus.
+	var order := {"trail": 0, "path": 1, "street": 2, "road": 3}
+	roads.sort_custom(func(a, b): return order.get(a.kind, 0) < order.get(b.kind, 0))
+	for rd in roads:
+		var pts := PackedVector2Array()
+		for q in rd.pts: pts.append(Vector2(q[0], q[1]))
+		var w: float = rd.w
+		var kind: String = rd.kind
+		_road_line(pts, w + 14.0, "", st.edge)
+		var main := _road_line(pts, w, st.get(kind, "track"))
+		if kind in ["trail", "path"]:
+			main.modulate.a = 0.8
+		# Marquages / ornières selon le revêtement.
+		if st.get(kind) == "road" and kind == "road":
+			var dash := _road_line(pts, 4.0, "", Color(0.92, 0.78, 0.25, 0.75))
+			dash.texture = _dash_tex()
+			dash.texture_mode = Line2D.LINE_TEXTURE_TILE
+			dash.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+			for sgn in [-1.0, 1.0]:
+				_road_line(_offset_line(pts, sgn * (w * 0.5 - 7.0)), 2.0, "", Color(0.85, 0.85, 0.8, 0.35))
+		elif st.get(kind) in ["track", "gravel"] and kind in ["road", "street", "path"]:
+			for sgn in [-1.0, 1.0]:
+				_road_line(_offset_line(pts, sgn * w * 0.22), 9.0, "", Color(0.0, 0.0, 0.0, 0.12))
+
+static var _dash: Texture2D
+func _dash_tex() -> Texture2D:
+	if _dash: return _dash
+	var img := Image.create(48, 4, false, Image.FORMAT_RGBA8)
+	for x in 48:
+		for y in 4:
+			img.set_pixel(x, y, Color(1, 1, 1, 1) if x < 26 else Color(1, 1, 1, 0))
+	_dash = ImageTexture.create_from_image(img)
+	return _dash
+
+## Décale une polyligne perpendiculairement (pour bas-côtés et ornières).
+func _offset_line(pts: PackedVector2Array, d: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in pts.size():
+		var a := pts[maxi(i - 1, 0)]
+		var b := pts[mini(i + 1, pts.size() - 1)]
+		var n := (b - a).normalized().orthogonal()
+		out.append(pts[i] + n * d)
+	return out
+
 # ================================================================ construction
 func _build() -> void:
 	var w: float = layout.w
@@ -138,6 +228,7 @@ func _build() -> void:
 	bg.position = Vector2(-600, -600)
 	bg.z_index = -20
 	add_child(bg)
+	_build_roads()
 	for d in layout.decals:
 		var s := Sprite2D.new()
 		s.texture = load(UIKit.sprite_path(d.key))
@@ -239,6 +330,9 @@ func _add_prop(p: Dictionary) -> void:
 	if p.kind == "nature" and ("tree" in String(p.key) or "bush" in String(p.key)):
 		s.material = Vfx.sway_material(2.5, randf() * TAU)
 	pending_lights.append([p, s])
+	if p.kind in ["main", "building", "tower", "vehicle", "van", "nature", "cover"] and is_zero_approx(float(p.rot)):
+		var sz: Vector2 = s.texture.get_size() * float(p.scale)
+		occluders.append({"sprite": s, "rect": Rect2(p.x - sz.x / 2, p.y - sz.y, sz.x, sz.y - float(p.solid[3]) + 6), "foot": float(p.y)})
 	var r := Rect2(p.solid[0], p.solid[1], p.solid[2], p.solid[3])
 	var body := StaticBody2D.new()
 	body.collision_layer = 1 | (2 if p.blocks_view else 0)
@@ -505,6 +599,7 @@ func _explode(p: Vector2) -> void:
 func _update_focus() -> void:
 	focus = {}
 	prompt = ""
+	prompt_pos = player.global_position + Vector2(0, -60)
 	if player.dead: return
 	var pp := player.global_position
 	var best := 70.0
@@ -528,6 +623,7 @@ func _update_focus() -> void:
 		"marker":
 			var m: Marker = focus.node
 			m.highlight = true
+			prompt_pos = m.global_position + Vector2(0, -64)
 			prompt = {
 				"crates": "[E] Récupérer la caisse", "samples": "[E] Récupérer les échantillons", "documents": "[E] Voler les registres",
 				"cash_obj": "[E] Vider le coffre", "cash": "[E] Ramasser %s" % UIKit.money(m.value), "ammo": "[E] Munitions",
@@ -535,7 +631,9 @@ func _update_focus() -> void:
 			}.get(m.kind, "[E]")
 		"body":
 			prompt = "[E] Fouiller le corps"
+			prompt_pos = focus.node.global_position + Vector2(0, -30)
 		"extract":
+			prompt_pos = ex + Vector2(0, -70)
 			if objectives_done >= objectives_total: prompt = "[E] Partir — mission accomplie"
 			elif abort_t > 0: prompt = "[E] Confirmer : abandonner la mission"
 			else: prompt = "[E] Abandonner la mission"
@@ -544,12 +642,31 @@ func _update_focus() -> void:
 		for e in enemies:
 			if e.alive() and e.state != Enemy.S.ALERT and not e.sees_player and e.global_position.distance_to(pp) < 64:
 				prompt = "[F] Neutraliser (non létal)"
+				prompt_pos = e.global_position + Vector2(0, -96)
 				break
 	if prompt == "":
 		var hp := _nearest_hack()
 		if not hp.is_empty():
 			var names := {"camera": "caméra", "generator": "générateur (leurre)", "relay": "relais radio (scan)"}
 			prompt = "[H] Pirater : %s — %d restant(s)" % [names[hp.kind], player.hacks]
+			prompt_pos = hp.pos + Vector2(0, -50)
+
+## Les actions importantes (objectifs, extraction) se maintiennent.
+func needs_hold() -> bool:
+	match focus.get("type", ""):
+		"marker": return focus.node.kind in ["crates", "samples", "documents", "cash_obj"]
+		"extract": return true
+	return false
+
+func _update_hold(dt: float) -> void:
+	if hold_t <= 0.0: return
+	if not Input.is_action_pressed("interact") or not needs_hold():
+		hold_t = 0.0
+		return
+	hold_t += dt
+	if hold_t >= HOLD:
+		hold_t = 0.0
+		_interact()
 
 func _nearest_hack() -> Dictionary:
 	var best := {}
@@ -569,7 +686,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if ui_blocking() or player.dead: return
-	if event.is_action_pressed("interact"): _interact()
+	if event.is_action_pressed("interact"):
+		if needs_hold(): hold_t = 0.001
+		else: _interact()
 	elif event.is_action_pressed("takedown"): try_takedown()
 	elif event.is_action_pressed("hack"): _hack()
 
@@ -679,6 +798,11 @@ func _process(dt: float) -> void:
 			vis = e.marked_t > 0 or (e.global_position.distance_to(pp) < 760 and los(pp, e.global_position, false))
 		e.shown = move_toward(e.shown, 1.0 if vis else 0.0, dt * 5.0)
 		e.modulate.a = e.shown
+	# Décors devant le joueur : ils deviennent translucides.
+	for o in occluders:
+		var behind: bool = o.rect.has_point(pp + Vector2(0, -20)) and pp.y < o.foot
+		var spr: Sprite2D = o.sprite
+		spr.modulate.a = move_toward(spr.modulate.a, 0.42 if behind else 1.0, dt * 5.0)
 	for b in bush_list:
 		var inside: bool = pp.distance_to(b.pos) < b.r
 		b.sprite.modulate.a = move_toward(b.sprite.modulate.a, 0.45 if inside else 1.0, dt * 4)
@@ -686,6 +810,7 @@ func _process(dt: float) -> void:
 		var l: PointLight2D = f.light
 		l.energy = f.base * (1.0 + f.amp * (sin(time * f.speed + f.phase) * 0.6 + sin(time * f.speed * 2.3 + f.phase) * 0.4))
 	_update_focus()
+	_update_hold(dt)
 	# Caméra avec anticipation vers le viseur.
 	var look := (get_global_mouse_position() - pp).limit_length(600.0) * 0.28
 	cam.position = pp + look
@@ -782,3 +907,9 @@ func _autotest_near_enemy() -> void:
 		var p: Vector2 = random_free_near(best.global_position + Vector2(0, 160), 80)
 		player.global_position = p
 		get_viewport().warp_mouse(Vector2(800, 450) + (best.global_position - p))
+
+func _autotest_near_objective() -> void:
+	for m in markers:
+		if m.kind in ["crates", "samples", "documents", "cash_obj"] and not m.taken:
+			player.global_position = m.global_position + Vector2(30, 20)
+			return

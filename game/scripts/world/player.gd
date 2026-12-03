@@ -84,9 +84,7 @@ func _update_pose() -> void:
 	if pose_override_t > 0: pose = "grenade"
 	elif not combat: pose = "rifle"
 	else: pose = Game.item(weapon_id()).get("pose", "rifle")
-	sprite.texture = textures[pose]
-	var s := SPRITE_H / sprite.texture.get_height()
-	sprite.scale = Vector2(s, s)
+	rig.set_texture(textures[pose], 72.0)
 
 ## Facteur de visibilité (1 = normal, plus bas = plus discret).
 func visibility() -> float:
@@ -115,8 +113,6 @@ func _physics_process(dt: float) -> void:
 	velocity = input * speed
 	move_and_slide()
 	aim = (get_global_mouse_position() - global_position)
-	if aim.length() > 4:
-		sprite.rotation = aim.angle() - PI / 2
 	rig.animate(dt, velocity, base_speed, aim.angle())
 	if level:
 		in_bush = level.in_bush(global_position)
@@ -191,7 +187,7 @@ func shoot() -> void:
 	var dmg := float(w.damage)
 	if silenced() and slot < 2: dmg *= 0.9
 	rig.kick(7.0 if weapon_id() == "sniper" else 4.0)
-	level.player_shot(global_position + dir * 28, dir, float(w.range), dmg, silenced())
+	level.player_shot(global_position + Vector2(0, -30) + dir * 26, dir, float(w.range), dmg, silenced())
 	level.emit_noise(global_position, float(w.noise_sil) if silenced() else float(w.noise), "gunshot")
 	if a.mag == 0: start_reload()
 	weapon_changed.emit()

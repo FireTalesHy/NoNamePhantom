@@ -11,8 +11,7 @@ var weapon_icon: TextureRect
 var weapon_name: Label
 var ammo_lbl: Label
 var tags_lbl: Label
-var prompt_lbl: Label
-var prompt_box: PanelContainer
+var world_prompt: WorldPrompt
 var toasts: VBoxContainer
 var hurt_rect: ColorRect
 var arrows: Control
@@ -137,12 +136,8 @@ func _ready() -> void:
 	root.resized.connect(func(): wp.position = root.size - wp.size - Vector2(24, 24))
 
 	# Invite d'interaction.
-	prompt_box = PanelContainer.new()
-	prompt_box.add_theme_stylebox_override("panel", UIKit.flat_box(Color(UIKit.BG, 0.88), UIKit.BLUE, 10))
-	prompt_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	prompt_lbl = UIKit.label("", 18, UIKit.INK, true)
-	prompt_box.add_child(prompt_lbl)
-	root.add_child(prompt_box)
+	world_prompt = WorldPrompt.new()
+	root.add_child(world_prompt)
 
 	toasts = UIKit.vbox(6)
 	toasts.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
@@ -223,9 +218,9 @@ func _process(dt: float) -> void:
 		intel_txt = "   ·   Dossier : %s" % ("trouvé" if m.intel_found else "?")
 	loot_lbl.text = "Butin : %s   ·   Morts : %d   ·   Neutralisés : %d%s" % [UIKit.money(m.loot_value), m.kills, m.kos, intel_txt]
 
-	prompt_box.visible = m.prompt != ""
-	prompt_lbl.text = m.prompt
-	prompt_box.position = Vector2(root.size.x / 2 - prompt_box.size.x / 2, root.size.y - 150)
+	var sp: Vector2 = m.get_viewport().get_canvas_transform() * m.prompt_pos
+	var hold: bool = m.needs_hold()
+	world_prompt.show_prompt(m.prompt, sp, m.hold_t / m.HOLD if m.hold_t > 0 else (0.0 if hold else -1.0), hold)
 	if pl.reload_t > 0 or tags_lbl.text.contains("RECHARGE"): _refresh_weapon()
 	bars.position = Vector2(24, root.size.y - 100)
 	bars.queue_redraw()

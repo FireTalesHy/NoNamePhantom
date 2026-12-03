@@ -26,6 +26,7 @@ class Ctx:
 	var bushes: Array = []
 	var decals: Array = []
 	var must_reach: Array = []      ## points qui doivent rester accessibles
+	var gaps_out: Array = []        ## points juste à l'extérieur des brèches
 	var spawn := Vector2.ZERO
 	var compound := Rect2()
 
@@ -101,7 +102,8 @@ class Ctx:
 		var sz := MapGen.sprite_size(key) * sc
 		var solid: Rect2
 		if is_zero_approx(rot):
-			solid = Rect2(foot.x - sz.x * 0.46, foot.y - sz.y, sz.x * 0.92, sz.y * frac)
+			# Emprise au sol : la base du sprite (vue 3/4), là où sont les pieds.
+			solid = Rect2(foot.x - sz.x * 0.45, foot.y - sz.y * frac, sz.x * 0.9, sz.y * frac - 4.0)
 		else:
 			# Élément tourné de 90° (clôture verticale) : centré sur foot.
 			solid = Rect2(foot.x - sz.y * frac * 0.5, foot.y - sz.x * 0.5, sz.y * frac, sz.x)
@@ -148,85 +150,168 @@ static func generate(gang_id: String, seed: int, objective := "crates", difficul
 	c.mark(Rect2(c.spawn - Vector2(260, 110), Vector2(520, 220)), 2)
 	var van := c.place(["s_van", 0.85, 0.6, true], extract + Vector2(0, -40), "van", 0.0, false)
 	van["extract"] = true
+	var r := c.compound
+	var roads: Array = []
+	var pads: Array = []
 
-	# Bâtiment principal (au nord de l'enceinte).
+	# Bâtiment principal au nord, une cour devant lui.
 	var main: Array = pal.main
 	var msz := sprite_size(main[0]) * float(main[1])
-	var main_foot := Vector2.ZERO
-	for i in 60:
-		main_foot = Vector2(c.rng.randf_range(c.compound.position.x + msz.x * 0.5 + 40, c.compound.end.x - msz.x * 0.5 - 40),
-			c.rng.randf_range(c.compound.position.y + msz.y + 40, c.compound.position.y + c.compound.size.y * 0.5))
-		if c.area_free(Rect2(main_foot.x - msz.x * 0.5, main_foot.y - msz.y, msz.x, msz.y)):
-			break
-	var main_door := Vector2(main_foot.x + c.rng.randf_range(-msz.x * 0.2, msz.x * 0.2), main_foot.y - msz.y * (1.0 - float(main[2])) + 46)
+	var main_foot := Vector2(clampf(r.get_center().x + c.rng.randf_range(-220, 220), r.position.x + msz.x * 0.5 + 60, r.end.x - msz.x * 0.5 - 60),
+		r.position.y + msz.y + 30)
+	var main_door := main_foot + Vector2(c.rng.randf_range(-msz.x * 0.15, msz.x * 0.15), 44)
+	var plaza := Rect2(main_foot.x - 300, main_foot.y + 8, 600, 230)
+	pads.append([plaza.position.x, plaza.position.y, plaza.size.x, plaza.size.y])
+	c.place(main, main_foot, "main", 0.0, false)
 	c.must_reach.append(main_door)
 	c.must_reach.append(extract)
-	c.mark(Rect2(main_door - Vector2(70, 40), Vector2(140, 90)), 2)
-	c.place(main, main_foot, "main", 0.0, false)
 
 	# Enceinte : clôtures avec un portail au sud et des brèches aléatoires.
-	_build_fence(c, pal)
+	var gate_x := _build_fence(c, pal)
 
-	# Bâtiments secondaires et leurs « portes » (points d'intérêt).
+	# Route principale : du portail à la cour (en L si besoin).
+	var road_w := 110.0
+	var bend_y := plaza.end.y - 60
+	var road_pts := [[gate_x, r.end.y + 140], [gate_x, bend_y]]
+	if absf(gate_x - main_foot.x) > 40: road_pts.append([main_foot.x, bend_y])
+	roads.append({"pts": road_pts, "w": road_w, "kind": "road"})
+	c.mark(Rect2(gate_x - road_w / 2, bend_y - road_w / 2, road_w, r.end.y - bend_y + road_w / 2), 2)
+	c.mark(Rect2(minf(gate_x, main_foot.x) - road_w / 2, bend_y - road_w / 2, absf(gate_x - main_foot.x) + road_w, road_w), 2)
+	c.mark(plaza, 2)
+
+	# Rues secondaires vers l'ouest et l'est, bordées de bâtiments (portes sur la rue).
 	var fronts: Array = []
-	var nb := c.rng.randi_range(4, 6)
-	for i in nb * 8:
-		if fronts.size() >= nb: break
-		var e: Array = pal.buildings[c.rng.randi() % pal.buildings.size()]
-		var foot := c.rand_point(c.compound.grow(-80))
-		var p := c.place(e, foot, "building")
-		if not p.is_empty():
-			var sz := sprite_size(e[0]) * float(e[1])
-			fronts.append(Vector2(foot.x, foot.y - sz.y * (1.0 - float(e[2])) + 40))
-
-	# Miradors près des coins.
-	var towers: Array = []
-	for corner in [c.compound.position, Vector2(c.compound.end.x, c.compound.position.y), c.compound.end, Vector2(c.compound.position.x, c.compound.end.y)]:
-		if towers.size() >= 1 + difficulty / 2 or c.rng.randf() < 0.35: continue
-		var foot: Vector2 = corner.lerp(c.compound.get_center(), 0.12)
-		var p := c.place(pal.towers[0], foot, "tower")
-		if not p.is_empty(): towers.append(foot + Vector2(0, 24))
-
-	# Véhicules et générateurs.
-	for i in c.rng.randi_range(2, 4) * 6:
-		var e: Array = pal.vehicles[c.rng.randi() % pal.vehicles.size()]
-		c.place(e, c.rand_point(c.compound.grow(-60)), "vehicle")
-		if c.props.filter(func(q): return q.kind == "vehicle").size() >= 4: break
-	var generators: Array = []
-	for i in 20:
-		if generators.size() >= 2: break
-		var p := c.place(pal.generator, c.rand_point(c.compound.grow(-80)), "generator")
-		if not p.is_empty(): generators.append(Vector2(p.x, p.y + 20))
-
-	# Îlots de couverture : 1 à 3 éléments groupés.
 	var clusters: Array = []
-	for i in 70:
-		if clusters.size() >= 16 + difficulty * 3: break
-		var center := c.rand_point(c.compound.grow(-40))
+	var street_ys: Array = []
+	var sy := plaza.end.y + 300
+	while sy < r.end.y - 150:
+		street_ys.append(sy)
+		sy += c.rng.randf_range(290, 360)
+	var nb_target := c.rng.randi_range(5, 7)
+	for st in street_ys:
+		for dir in [-1, 1]:
+			if c.rng.randf() < 0.2: continue
+			var x0: float = gate_x + dir * road_w * 0.5
+			var x1: float = r.position.x + 70 if dir < 0 else r.end.x - 70
+			if absf(x1 - x0) < 260: continue
+			roads.append({"pts": [[x0, st], [x1, st]], "w": 80.0, "kind": "street"})
+			c.mark(Rect2(minf(x0, x1), st - 40, absf(x1 - x0), 80), 2)
+			# Bâtiments au nord de la rue.
+			var x: float = x0 + dir * 60
+			while (x1 - x) * dir > 160:
+				var e: Array = pal.buildings[c.rng.randi() % pal.buildings.size()]
+				var bsz := sprite_size(e[0]) * float(e[1])
+				var cx: float = x + dir * bsz.x * 0.5
+				if (x1 - cx) * dir < bsz.x * 0.5: break
+				var foot := Vector2(cx, st - 52)
+				if fronts.size() < nb_target + 3 and not c.place(e, foot, "building").is_empty():
+					fronts.append(foot + Vector2(0, 30))
+					# Caisses ou barils contre le mur, sur un côté.
+					var side := -1.0 if c.rng.randf() < 0.5 else 1.0
+					var ce: Array = pal.cover[c.rng.randi() % pal.cover.size()]
+					var cp := foot + Vector2(side * (bsz.x * 0.5 + 34), -6)
+					if not c.place(ce, cp, "cover").is_empty():
+						clusters.append(cp + Vector2(0, 46))
+				x += dir * (bsz.x + c.rng.randf_range(60, 130))
+			# Véhicule garé au bord de la rue.
+			if c.rng.randf() < 0.7:
+				var ve: Array = pal.vehicles[c.rng.randi() % pal.vehicles.size()]
+				var vx: float = lerpf(x0, x1, c.rng.randf_range(0.3, 0.85))
+				c.place(ve, Vector2(vx, st + 108), "vehicle")
+	# Bâtiments de part et d'autre du bâtiment principal.
+	for dir in [-1, 1]:
+		var e: Array = pal.buildings[c.rng.randi() % pal.buildings.size()]
+		var bsz := sprite_size(e[0]) * float(e[1])
+		var foot := Vector2(main_foot.x + dir * (msz.x * 0.5 + bsz.x * 0.5 + c.rng.randf_range(70, 140)), main_foot.y + c.rng.randf_range(-10, 30))
+		if not c.place(e, foot, "building").is_empty():
+			fronts.append(foot + Vector2(0, 30))
+
+	# Point de contrôle au portail : sacs de sable de part et d'autre de la route.
+	for dir in [-1, 1]:
+		var ce: Array = pal.cover[0]
+		var cp := Vector2(gate_x + dir * (road_w * 0.5 + 46), r.end.y - 90)
+		if not c.place(ce, cp, "cover").is_empty():
+			clusters.append(cp + Vector2(0, 40))
+
+	# Miradors dans les coins.
+	var towers: Array = []
+	var corners := [r.position + Vector2(90, 150), Vector2(r.end.x - 90, r.position.y + 150), r.end + Vector2(-90, -60), Vector2(r.position.x + 90, r.end.y - 60)]
+	_shuffle(c, corners)
+	for corner in corners:
+		if towers.size() >= 1 + difficulty / 2: break
+		var p := c.place(pal.towers[0], corner, "tower")
+		if not p.is_empty(): towers.append(corner + Vector2(0, 30))
+
+	# Générateurs contre des bâtiments.
+	var generators: Array = []
+	var gspots := fronts.duplicate()
+	_shuffle(c, gspots)
+	for f in gspots:
+		if generators.size() >= 2: break
+		for dx in [-120, 120, -170, 170]:
+			var p := c.place(pal.generator, f + Vector2(dx, -40), "generator")
+			if not p.is_empty():
+				generators.append(Vector2(p.x, p.y + 22))
+				break
+
+	# Couverture dans la cour et le long des rues (îlots de 2 ou 3).
+	for i in 120:
+		if clusters.size() >= 14 + difficulty * 3: break
+		var center: Vector2
+		var roll := c.rng.randf()
+		if roll < 0.25:
+			center = Vector2(c.rng.randf_range(plaza.position.x - 60, plaza.end.x + 60), plaza.end.y + c.rng.randf_range(20, 70))
+		elif roll < 0.7 and not street_ys.is_empty():
+			var st: float = street_ys[c.rng.randi() % street_ys.size()]
+			center = Vector2(c.rng.randf_range(r.position.x + 80, r.end.x - 80), st + c.rng.randf_range(70, 130) * (1 if c.rng.randf() < 0.6 else -1))
+		else:
+			center = c.rand_point(r.grow(-70))
 		var placed := 0
-		for j in c.rng.randi_range(1, 3):
-			var e: Array = pal.cover[c.rng.randi() % pal.cover.size()]
-			if not c.place(e, center + Vector2(c.rng.randf_range(-70, 70), c.rng.randf_range(-40, 40)), "cover").is_empty():
+		var e: Array = pal.cover[c.rng.randi() % pal.cover.size()]
+		for j in c.rng.randi_range(2, 3):
+			if c.rng.randf() < 0.35: e = pal.cover[c.rng.randi() % pal.cover.size()]
+			if not c.place(e, center + Vector2((j - 1) * c.rng.randf_range(52, 70), c.rng.randf_range(-8, 8)), "cover").is_empty():
 				placed += 1
 		if placed > 0: clusters.append(center + Vector2(0, 50))
 
-	# Nature : obstacles hors de l'enceinte surtout, buissons pour se cacher.
+	# Extérieur : bosquets et amas rocheux, chemins vers les brèches.
+	roads.append({"pts": [[c.spawn.x, c.spawn.y], [gate_x, r.end.y + 140]], "w": 70.0, "kind": "path"})
+	for g in c.gaps_out:
+		roads.append({"pts": [[c.spawn.x, c.spawn.y - 40], [g.x, g.y]], "w": 46.0, "kind": "trail"})
 	var outer := Rect2(80, 80, c.w - 160, c.h - 160)
-	for i in 70:
-		var e: Array = pal.nature_solid[c.rng.randi() % pal.nature_solid.size()]
-		var p := c.rand_point(outer)
-		if c.compound.grow(-40).has_point(p) and c.rng.randf() < 0.75: continue
-		c.place(e, p, "nature")
+	for i in 14:
+		var center := c.rand_point(outer)
+		if r.grow(30).has_point(center): continue
+		for j in c.rng.randi_range(3, 6):
+			var e: Array = pal.nature_solid[c.rng.randi() % pal.nature_solid.size()]
+			c.place(e, center + Vector2(c.rng.randf_range(-110, 110), c.rng.randf_range(-70, 70)), "nature")
 	if not pal.bushes.is_empty():
-		for i in 26 + difficulty * 4:
-			var e: Array = pal.bushes[c.rng.randi() % pal.bushes.size()]
-			var p := c.rand_point(outer)
+		# Haies de buissons le long de la clôture (approche discrète) et quelques-uns à l'intérieur.
+		for i in 9 + difficulty * 2:
+			var side := c.rng.randi() % 4
+			var t := c.rng.randf()
+			var base: Vector2
+			match side:
+				0: base = Vector2(lerpf(r.position.x, r.end.x, t), r.position.y - 70)
+				1: base = Vector2(lerpf(r.position.x, r.end.x, t), r.end.y + 90)
+				2: base = Vector2(r.position.x - 70, lerpf(r.position.y, r.end.y, t))
+				_: base = Vector2(r.end.x + 70, lerpf(r.position.y, r.end.y, t))
+			for j in c.rng.randi_range(2, 4):
+				var e: Array = pal.bushes[c.rng.randi() % pal.bushes.size()]
+				var p := base + Vector2(c.rng.randf_range(-90, 90), c.rng.randf_range(-40, 40))
+				var sz := sprite_size(e[0]) * float(e[1])
+				c.bushes.append({"key": e[0], "x": p.x, "y": p.y, "scale": e[1], "radius": min(sz.x, sz.y) * 0.42})
+		for i in 6 + difficulty:
+			var e: Array = pal.bushes[c.rng.randi() % min(2, pal.bushes.size())]
+			var p := c.free_point_near(c.rand_point(r.grow(-60)), 10)
+			if p == Vector2.INF: continue
 			var sz := sprite_size(e[0]) * float(e[1])
 			c.bushes.append({"key": e[0], "x": p.x, "y": p.y, "scale": e[1], "radius": min(sz.x, sz.y) * 0.42})
-	for i in 24:
+	for i in 30:
 		var e: Array = pal.decals[c.rng.randi() % pal.decals.size()]
-		var p := c.rand_point(Rect2(0, 0, c.w, c.h))
-		c.decals.append({"key": e[0], "x": p.x, "y": p.y, "scale": e[1] * c.rng.randf_range(0.8, 1.4), "flip": c.rng.randf() < 0.5})
+		var near: Vector2 = fronts[c.rng.randi() % fronts.size()] if not fronts.is_empty() and c.rng.randf() < 0.5 else c.rand_point(Rect2(0, 0, c.w, c.h))
+		var p := near + Vector2(c.rng.randf_range(-120, 120), c.rng.randf_range(-20, 80))
+		c.decals.append({"key": e[0], "x": p.x, "y": p.y, "scale": e[1] * c.rng.randf_range(0.8, 1.3), "flip": c.rng.randf() < 0.5})
 
 	# Objectifs, butin, renseignements.
 	var seen := c.flood(c.spawn)
@@ -278,8 +363,8 @@ static func generate(gang_id: String, seed: int, objective := "crates", difficul
 	if pal.cameras:
 		for p in c.props:
 			if p.kind in ["main", "building"] and cameras.size() < 3 + difficulty:
-				var r := Rect2(p.solid[0], p.solid[1], p.solid[2], p.solid[3])
-				for corner in [Vector2(r.position.x + 10, r.end.y - 6), Vector2(r.end.x - 10, r.end.y - 6)]:
+				var br := Rect2(p.solid[0], p.solid[1], p.solid[2], p.solid[3])
+				for corner in [Vector2(br.position.x + 10, br.end.y - 6), Vector2(br.end.x - 10, br.end.y - 6)]:
 					if c.rng.randf() < 0.6:
 						var facing: float = (c.compound.get_center() - corner).angle()
 						cameras.append({"x": corner.x, "y": corner.y, "angle": facing, "sweep": deg_to_rad(c.rng.randf_range(50, 90))})
@@ -321,9 +406,10 @@ static func generate(gang_id: String, seed: int, objective := "crates", difficul
 		"objectives": objectives, "loot": loot, "intel": [] if intel_pos == Vector2.INF else [intel_pos.x, intel_pos.y],
 		"hackables": hackables, "cameras": cameras, "enemies": enemies,
 		"compound": [c.compound.position.x, c.compound.position.y, c.compound.size.x, c.compound.size.y],
+		"roads": roads, "pads": pads,
 	}
 
-static func _build_fence(c: Ctx, pal: Dictionary) -> void:
+static func _build_fence(c: Ctx, pal: Dictionary) -> float:
 	var fences: Array = pal.fences
 	var r := c.compound
 	var gate_x := clampf(c.spawn.x, r.position.x + 200, r.end.x - 200)
@@ -371,6 +457,10 @@ static func _build_fence(c: Ctx, pal: Dictionary) -> void:
 			"e": p = Vector2(r.end.x, g[1])
 			_: p = Vector2(g[1], r.end.y + 40)
 		c.mark(Rect2(p - Vector2(80, 80), Vector2(160, 160)), 2)
+		if g[0] != "s":
+			var out := {"n": Vector2(0, -90), "w": Vector2(-90, 0), "e": Vector2(90, 0)}
+			c.gaps_out.append(p + out[g[0]])
+	return gate_x
 
 static func _shuffle(c: Ctx, a: Array) -> void:
 	for i in range(a.size() - 1, 0, -1):
