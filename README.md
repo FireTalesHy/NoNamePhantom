@@ -7,12 +7,11 @@ Vous êtes un mercenaire qui pille les gangs (Desperados, Syndicat, la Meute) po
 
 ## Installation rapide
 
-**Joueurs** — télécharger le zip de la dernière version :
-👉 https://github.com/FireTalesHy/NoNamePhantom/releases/latest
+**Joueurs** : télécharger le zip (dossier [`dist/`](dist/)) :
 
-- **Windows** : `BlackPhantom-Windows.zip` → dézipper → lancer `BlackPhantom.exe`
+- **Windows** : [BlackPhantom-Windows.zip](https://github.com/FireTalesHy/NoNamePhantom/raw/claude/loving-johnson-ntvlq9/dist/BlackPhantom-Windows.zip) → dézipper → lancer `BlackPhantom.exe`
   (si Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires* → *Exécuter quand même*).
-- **Linux** : `BlackPhantom-Linux.zip` → dézipper → `./BlackPhantom.x86_64`
+- **Linux** : [BlackPhantom-Linux.zip](https://github.com/FireTalesHy/NoNamePhantom/raw/claude/loving-johnson-ntvlq9/dist/BlackPhantom-Linux.zip) → dézipper → `./BlackPhantom.x86_64`
 
 **Développeurs** — récupérer le projet et le lancer dans Godot 4.5 :
 
