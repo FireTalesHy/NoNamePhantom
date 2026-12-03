@@ -1,0 +1,39 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Black Phantom"
+config/description="Shooter d'infiltration en vue de dessus."
+run/main_scene="res://scenes/main_menu.tscn"
+config/features=PackedStringArray("4.5", "GL Compatibility")
+config/icon="res://assets/sprites/player_rifle.png"
+
+[autoload]
+
+Game="*res://scripts/autoload/game.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=1
+environment/defaults/default_clear_color=Color(0.05, 0.055, 0.065, 1)
+
+[physics]
+
+2d/default_gravity=0.0
+
+[layer_names]
+
+2d_physics/layer_1="solide"
+2d_physics/layer_2="vue"
+2d_physics/layer_3="joueur"
+2d_physics/layer_4="ennemis"
