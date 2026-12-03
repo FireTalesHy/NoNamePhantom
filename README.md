@@ -5,9 +5,22 @@ Shooter tactique d'infiltration en vue de dessus — un jeu de Lùca & Cédric, 
 Vous êtes un mercenaire qui pille les gangs (Desperados, Syndicat, la Meute) pour le compte de la
 « philanthropique » Fondation Lumen… jusqu'au choix final : honorer le serment ou trahir.
 
-## Jouer
+## Installation rapide
 
-Ouvrir le dossier `game/` dans Godot 4.5 puis lancer (F5), ou exporter (voir plus bas).
+**Joueurs** — télécharger le zip de la dernière version :
+👉 https://github.com/FireTalesHy/NoNamePhantom/releases/latest
+
+- **Windows** : `BlackPhantom-Windows.zip` → dézipper → lancer `BlackPhantom.exe`
+  (si Windows affiche « Windows a protégé votre ordinateur » : *Informations complémentaires* → *Exécuter quand même*).
+- **Linux** : `BlackPhantom-Linux.zip` → dézipper → `./BlackPhantom.x86_64`
+
+**Développeurs** — récupérer le projet et le lancer dans Godot 4.5 :
+
+```bash
+git clone -b claude/loving-johnson-ntvlq9 https://github.com/FireTalesHy/NoNamePhantom.git
+cd NoNamePhantom/game
+godot --path .        # ou ouvrir le dossier game/ dans l'éditeur Godot 4.5 puis F5
+```
 
 | Touche | Action |
 |---|---|
